@@ -15,11 +15,16 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'logo.svg'],
+      // The glob below already picks up every icon in public/: adding them
+      // again (includeAssets, manifest icons) would list them twice.
+      includeManifestIcons: false,
       workbox: {
-        // Precache all JS/CSS/HTML + images (card PNGs, SVGs, icons) + fonts + the rules PDF.
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,woff,woff2,pdf}'],
-        // Raise the per-file limit (default 2 MB) so large PNGs / the PDF aren't silently skipped.
+        // Precache the whole app on the first visit so it then works offline:
+        // JS/CSS/HTML, card images (WebP), icons, fonts and the rules PDF.
+        // Only woff2 fonts: every browser with service workers reads woff2,
+        // so the woff fallbacks would be downloaded for nothing.
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2,pdf}'],
+        // Raise the per-file limit (default 2 MB) so the rules PDF (3.4 MB) is kept.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MB
       },
       manifest: {

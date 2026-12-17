@@ -2,10 +2,14 @@ import type { Card } from '@/domain/entities/Card'
 import type { ActionKind } from '@/domain/value-objects/ActionKind'
 
 /**
- * Vite glob: bundles every PNG under ./cards/** into hashed URLs at
+ * Vite glob: bundles every card image under ./cards/** into hashed URLs at
  * build time, exposed as a path -> url map.
+ *
+ * The images are lossless WebP, 400 px wide: the largest card on screen is
+ * 96 CSS px wide, so 400 px stays sharp up to a 4x screen. Lossless keeps
+ * every pixel of the resized scan; lossy compression blurred the print.
  */
-const cardImages = import.meta.glob<string>('./cards/**/*.png', {
+const cardImages = import.meta.glob<string>('./cards/**/*.webp', {
   eager: true,
   import: 'default',
   query: '?url',
@@ -25,11 +29,11 @@ const ACTION_FILENAME: Record<ActionKind, string> = {
 function cardKey(card: Card): string {
   switch (card.kind) {
     case 'number':
-      return `./cards/numbers/${card.value}.png`
+      return `./cards/numbers/${card.value}.webp`
     case 'modifier':
-      return `./cards/modifiers/${card.modifier}.png`
+      return `./cards/modifiers/${card.modifier}.webp`
     case 'action':
-      return `./cards/actions/${ACTION_FILENAME[card.action]}.png`
+      return `./cards/actions/${ACTION_FILENAME[card.action]}.webp`
   }
 }
 

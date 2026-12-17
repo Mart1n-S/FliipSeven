@@ -9,7 +9,7 @@ Une adaptation web responsive du jeu de cartes **Flip 7** (créé par Eric Olsen
 L'application est directement accessible via GitHub Pages :  
 👉 **[Flip 7 - Jouer maintenant](https://mart1n-s.github.io/FliipSeven/#/)**
 
-> Compatible PWA : installable sur l'écran d'accueil de votre téléphone, fonctionne hors-ligne.
+> Compatible PWA : installable sur l'écran d'accueil de votre téléphone, fonctionne hors-ligne après une première ouverture en ligne.
 
 ## 🎯 Principe du jeu
 
@@ -159,7 +159,7 @@ Deux workflows GitHub Actions :
 - Journal de partie pour résoudre les litiges (snapshots des mains par manche)
 - Persistance de la partie (reprise après fermeture du navigateur, y compris le détail de l'écran de fin de manche)
 - Thème clair / sombre (préférence OS détectée, persistée, sans flash au chargement)
-- PWA : installable sur l'écran d'accueil, mode hors-ligne
+- PWA : installable sur l'écran d'accueil, mode hors-ligne. Toute l'application (environ 12 Mo, dont les images des cartes en WebP sans perte) est mise en cache dès la première ouverture en ligne ; si une image n'est pas encore en cache, la carte s'affiche avec son numéro ou son symbole
 - Animations plein écran pour les moments forts (carte Stop, Seconde Chance piochée ou utilisée, Trois à la suite, élimination, Flip 7) : 8 à 10 secondes pour lire, avec une barre de temps restant. Un appui permet de les passer, et elles sont désactivées si le système demande de réduire les animations. Une carte résolue automatiquement (une seule cible possible) attend la fin de l'animation en cours au lieu de la remplacer
 - Choix de la cible d'une carte Stop, Trois à la suite ou Seconde Chance : cartes, points de la manche et total provisoire de chaque joueur (total d'avant la manche + manche), sans avoir à revenir à la table
 - Historique : chaque fin de manche détaille le score d'avant, les points de la manche et le nouveau total
