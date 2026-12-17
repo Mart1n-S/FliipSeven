@@ -10,6 +10,8 @@ import StatusBadge from '@/presentation/components/StatusBadge.vue'
 
 const props = defineProps<{
   player: Player
+  /** Seat index of the player: drives the avatar color. */
+  seat: number
   state: PlayerRoundState | null
   isActive: boolean
   isDealer: boolean
@@ -17,57 +19,35 @@ const props = defineProps<{
   highlightedCardId?: CardId | null
 }>()
 
+/** Points of the round so far: the big number of the row. */
 const roundScore = computed(() => (props.state ? calculateRoundScore(props.state).total : 0))
 
 /**
- * Color of the large round-score number. We tint the score in the
- * player's status color, except for active players: cyan makes the
- * eye jump to whoever is about to play.
+ * The game total the player would have if the round ended now, spelled
+ * out under the round score ("64 + 17 = 81") so nobody has to add it up
+ * in their head.
  */
+const provisionalTotal = computed(() => props.player.totalScore + roundScore.value)
+
+const isBusted = computed(() => props.state?.status === 'busted')
+
+/** Tinted only for the seat to watch and the Flip 7; an eliminated player fades. */
 const scoreColor = computed(() => {
   if (props.isActive) return 'text-status-active-text'
-  if (props.state === null) return 'text-text-primary'
-  switch (props.state.status) {
-    case 'busted':
-      return 'text-text-tertiary line-through decoration-1'
-    case 'frozen':
-      return 'text-status-frozen-text'
-    case 'flip7':
-      return 'text-status-flip7-text'
-    case 'stayed':
-    case 'active':
-    default:
-      return 'text-text-primary'
-  }
+  if (props.state?.status === 'flip7') return 'text-status-flip7-text'
+  if (isBusted.value) return 'text-text-tertiary'
+  return 'text-text-primary'
 })
 
 /**
- * Container styling per status.
- * - active   : cyan ring + slightly raised surface
- * - busted   : dimmed, no ring
- * - frozen   : sky-tinted hint, dimmed
- * - flip7    : amber ring
- * - default  : raised surface, faint border
+ * Container styling: a mint ring on the seat whose turn it is, a gold ring
+ * on a Flip 7, and an eliminated player fades back.
  */
 const containerClass = computed(() => {
-  if (props.isActive) {
-    return 'bg-surface-raised ring-2 ring-status-active shadow-lg shadow-status-active/10'
-  }
-  if (props.state?.status === 'busted') {
-    return 'bg-surface-base ring-1 ring-surface-border/60 opacity-70'
-  }
-  if (props.state?.status === 'frozen') {
-    return 'bg-surface-base ring-1 ring-status-frozen/30 opacity-80'
-  }
-  if (props.state?.status === 'flip7') {
-    return 'bg-surface-raised ring-2 ring-status-flip7'
-  }
-  return 'bg-surface-raised ring-1 ring-surface-border'
-})
-
-const nameClass = computed(() => {
-  if (props.state?.status === 'busted') return 'text-text-tertiary line-through decoration-1'
-  return 'text-text-primary'
+  if (props.isActive) return 'ring-2 ring-status-active shadow-lg shadow-status-active/15'
+  if (props.state?.status === 'flip7') return 'ring-2 ring-status-flip7'
+  if (isBusted.value) return 'ring-1 ring-surface-border opacity-60'
+  return 'ring-1 ring-surface-border'
 })
 
 const isEmpty = computed(
@@ -81,66 +61,76 @@ const isEmpty = computed(
 
 <template>
   <article
-    class="rounded-2xl p-3.5 transition-all duration-200"
+    class="rounded-2xl bg-surface-raised px-3 py-2.5 transition-shadow duration-200 lg:px-3.5 lg:py-3"
     :class="containerClass"
     :aria-current="isActive ? 'true' : undefined"
   >
-    <div class="flex items-center gap-3">
-      <Avatar
-        :pseudo="player.pseudo"
-        :status="state?.status ?? null"
-        :active="isActive"
-        size="md"
-      />
+    <div class="flex items-center gap-2.5 lg:gap-3">
+      <Avatar :pseudo="player.pseudo" :seat="seat" :dealer="isDealer" size="md" />
 
-      <div class="min-w-0 flex-1">
-        <header class="mb-1.5 flex flex-wrap items-center gap-2">
-          <span class="truncate font-semibold" :class="nameClass">{{ player.pseudo }}</span>
-          <StatusBadge v-if="state" :status="state.status" />
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <span class="truncate text-[15px] font-semibold text-text-primary lg:text-base">
+          {{ player.pseudo }}
+        </span>
+        <span v-if="isDealer" class="sr-only">(donneur)</span>
+        <StatusBadge v-if="state" :status="state.status" :is-turn="isActive" />
+      </div>
+
+      <!-- The round score, big; under it the provisional game total, spelled out. -->
+      <div class="flex shrink-0 flex-col items-end" aria-hidden="true">
+        <span class="flex items-baseline gap-1">
+          <span class="text-[11px] text-text-tertiary lg:text-xs">manche</span>
           <span
-            v-if="isDealer"
-            class="inline-flex items-center rounded-md bg-surface-overlay px-2 py-0.5 text-[10px] font-semibold tracking-wider text-text-secondary uppercase ring-1 ring-surface-border"
-            title="Donneur de cette manche"
+            class="font-display text-[30px] leading-none font-extrabold tabular-nums lg:text-[34px]"
+            :class="scoreColor"
+            data-testid="round-score"
+            >{{ roundScore }}</span
           >
-            Donneur
-          </span>
-        </header>
-
-        <!-- Cards row: numbers + modifiers + second chance inline -->
-        <div v-if="state && !isEmpty" class="flex flex-wrap items-center gap-1">
-          <CardView
-            v-for="card in state.numberCards"
-            :key="card.id"
-            :card="card"
-            size="sm"
-            :highlight="card.id === highlightedCardId"
-          />
-          <CardView
-            v-for="card in state.modifiers"
-            :key="card.id"
-            :card="card"
-            size="sm"
-            :highlight="card.id === highlightedCardId"
-          />
-          <CardView
-            v-if="state.secondChance"
-            :card="state.secondChance"
-            size="sm"
-            :highlight="state.secondChance.id === highlightedCardId"
-          />
-        </div>
-
-        <p v-else-if="state" class="text-xs text-text-tertiary italic">Aucune carte</p>
+        </span>
+        <span
+          class="mt-0.5 text-xs text-text-tertiary tabular-nums lg:text-[13px]"
+          data-testid="provisional-total"
+          >{{ player.totalScore }} + {{ roundScore }} =
+          <span class="font-semibold text-text-primary">{{ provisionalTotal }}</span></span
+        >
       </div>
-
-      <div class="shrink-0 text-right">
-        <p class="font-mono text-3xl leading-none font-bold tabular-nums" :class="scoreColor">
-          {{ roundScore }}
-        </p>
-        <p class="mt-1.5 font-mono text-[11px] tracking-wide text-text-tertiary tabular-nums">
-          {{ player.totalScore }} pts
-        </p>
-      </div>
+      <span class="sr-only">
+        {{ roundScore }} points cette manche. Total provisoire : {{ provisionalTotal }} points ({{
+          player.totalScore
+        }}
+        avant la manche, plus {{ roundScore }}).
+      </span>
     </div>
+
+    <!-- Cards, aligned under the pseudo: numbers, then bonus, then Seconde Chance. -->
+    <div
+      v-if="state && !isEmpty"
+      class="mt-2 flex flex-wrap items-center gap-1 pl-[46px] lg:mt-2.5 lg:gap-1.5 lg:pl-[52px]"
+    >
+      <CardView
+        v-for="card in state.numberCards"
+        :key="card.id"
+        :card="card"
+        size="sm"
+        :highlight="card.id === highlightedCardId"
+      />
+      <CardView
+        v-for="card in state.modifiers"
+        :key="card.id"
+        :card="card"
+        size="sm"
+        :highlight="card.id === highlightedCardId"
+      />
+      <CardView
+        v-if="state.secondChance"
+        :card="state.secondChance"
+        size="sm"
+        :highlight="state.secondChance.id === highlightedCardId"
+      />
+    </div>
+
+    <p v-else-if="state" class="mt-1 pl-[46px] text-[13px] text-text-tertiary lg:pl-[52px]">
+      Aucune carte pour l'instant
+    </p>
   </article>
 </template>

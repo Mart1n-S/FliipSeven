@@ -1,3 +1,6 @@
+import type { GameState } from '@/domain/entities/GameState'
+import type { Player } from '@/domain/entities/Player'
+import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import type { GameEvent, RoundEndSummary } from '@/presentation/stores/gameStore'
 
 /**
@@ -44,4 +47,33 @@ export function saveRoundSummary(
 
 export function clearRoundSummary(storage: Storage = window.localStorage): void {
   storage.removeItem(ROUND_SUMMARY_STORAGE_KEY)
+}
+
+/** One seat of the table as it stood the instant its round ended. */
+export interface RoundEndSeat {
+  /** The player, with their game total as it was before the round. */
+  readonly player: Player
+  /** Final cards and status (null only if the summary misses the seat). */
+  readonly state: PlayerRoundState | null
+  readonly isDealer: boolean
+}
+
+/**
+ * The table the instant the round ended, rebuilt from its summary once the
+ * game has moved on: final cards and statuses, each total as it was before
+ * the round (a row adds the round on top of it) and that round's dealer
+ * (the deal only passes on when the game goes on).
+ */
+export function roundEndTable(game: GameState, summary: RoundEndSummary): RoundEndSeat[] {
+  const count = game.players.length
+  const dealer =
+    game.phase === 'finished' ? game.dealerIndex : (game.dealerIndex - 1 + count) % count
+  return game.players.map((player, index) => {
+    const line = summary.players[index]
+    return {
+      player: line ? { ...player, totalScore: player.totalScore - line.delta } : player,
+      state: line ? { playerId: player.id, ...line.hand, status: line.status } : null,
+      isDealer: index === dealer,
+    }
+  })
 }

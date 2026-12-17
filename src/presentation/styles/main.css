@@ -16,70 +16,149 @@
  */
 @theme {
   --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* Display face: scores, titles and the action-card animations only. */
+  --font-display: 'Big Shoulders Display', 'Geist', system-ui, sans-serif;
 
-  /* Surfaces (light theme defaults) */
-  --color-surface-base: oklch(98% 0.005 250);
-  --color-surface-raised: oklch(100% 0 0);
-  --color-surface-overlay: oklch(95% 0.008 250);
-  --color-surface-border: oklch(89% 0.01 250);
+  /* Surfaces (light theme defaults): porcelain ground, white cards. */
+  --color-surface-base: #f4f2fa;
+  --color-surface-raised: #ffffff;
+  --color-surface-overlay: #eceaf5;
+  --color-surface-border: #e2dfee;
 
   /* Text (light theme defaults) */
-  --color-text-primary: oklch(20% 0.012 250);
-  --color-text-secondary: oklch(45% 0.012 250);
-  --color-text-tertiary: oklch(62% 0.012 250);
-  --color-text-quaternary: oklch(80% 0.012 250);
-  /* Used on saturated buttons (cyan / rose / amber) - stays dark in
-   * both themes since these accents are always light enough that a
-   * near-black text gives the best contrast. */
-  --color-text-inverse: oklch(15% 0.012 250);
+  --color-text-primary: #1d1a33;
+  --color-text-secondary: #5a5675;
+  --color-text-tertiary: #625e7c;
+  --color-text-quaternary: #b5b1cb;
+  /* Used on saturated buttons (mint / red / gold): stays dark in both
+   * themes since these accents are light enough for near-black text. */
+  --color-text-inverse: #14112a;
 
-  /* Status colors (single value, both themes) */
-  --color-status-active: oklch(78% 0.13 210);
-  --color-status-stayed: oklch(70% 0.02 250);
-  --color-status-busted: oklch(70% 0.18 20);
-  --color-status-frozen: oklch(78% 0.11 200);
-  --color-status-flip7: oklch(82% 0.13 80);
+  /* Game signals (single value, both themes). Each one names a moment of
+   * the game: turn (mint), voluntary stop (neutral), elimination (red),
+   * Stop card (orange), Flip 7 and bonus (gold). */
+  --color-status-active: #1fd1a0;
+  --color-status-stayed: #8c88ad;
+  --color-status-busted: #f0444a;
+  --color-status-frozen: #ff8b2b;
+  --color-status-flip7: #ffc83d;
 
-  /* Darker variants used when those colors appear as TEXT on a
-   * light-themed tinted background (the saturated values would not
-   * pass contrast on white). They are remapped back to the bright
-   * values in the dark theme below. */
-  --color-status-active-text: oklch(48% 0.16 210);
-  --color-status-busted-text: oklch(50% 0.21 20);
-  --color-status-frozen-text: oklch(48% 0.13 200);
-  --color-status-flip7-text: oklch(50% 0.16 80);
+  /* Darker variants used when those colors appear as TEXT on a light
+   * background (the saturated values would not pass contrast on white).
+   * They are remapped to bright values in the dark theme below. */
+  --color-status-active-text: #067256;
+  --color-status-busted-text: #b3242a;
+  --color-status-frozen-text: #a34e0a;
+  --color-status-flip7-text: #8a5f00;
 
-  /* Two non-player accents used by the journal and event banner:
-   * success = sc-save / round-start, info = round-ended. Same dual
-   * (text vs background) treatment as the status palette. */
-  --color-accent-success: oklch(72% 0.16 150);
-  --color-accent-info: oklch(65% 0.15 280);
-  --color-accent-success-text: oklch(42% 0.16 150);
-  --color-accent-info-text: oklch(48% 0.18 280);
+  /* Non-status accents: Seconde Chance (rose), Trois à la suite (violet),
+   * success (round start, deal) and info (round end, empty deck). */
+  --color-accent-second: #ff5fa2;
+  --color-accent-three: #8b6cff;
+  --color-accent-success: #1fb58a;
+  --color-accent-info: #4c8dff;
+  --color-accent-second-text: #b01e60;
+  --color-accent-three-text: #5537d0;
+  --color-accent-success-text: #067256;
+  --color-accent-info-text: #1f56c4;
 }
 
 /* ---------- DARK THEME ---------- */
 [data-theme='dark'] {
-  --color-surface-base: oklch(15.5% 0.012 250);
-  --color-surface-raised: oklch(19% 0.012 250);
-  --color-surface-overlay: oklch(22% 0.012 250);
-  --color-surface-border: oklch(28% 0.012 250);
+  --color-surface-base: #141226;
+  --color-surface-raised: #1d1b33;
+  --color-surface-overlay: #26233f;
+  --color-surface-border: #332f52;
 
-  --color-text-primary: oklch(96% 0.005 250);
-  --color-text-secondary: oklch(74% 0.012 250);
-  --color-text-tertiary: oklch(58% 0.012 250);
-  --color-text-quaternary: oklch(38% 0.012 250);
-  --color-text-inverse: oklch(15% 0.012 250);
+  --color-text-primary: #f3f1ff;
+  --color-text-secondary: #b9b5d6;
+  --color-text-tertiary: #9591b6;
+  --color-text-quaternary: #4a4668;
+  --color-text-inverse: #14112a;
 
-  /* On dark backgrounds the bright status colors ARE readable as
-   * text, so the *-text variants point back to the saturated values. */
-  --color-status-active-text: var(--color-status-active);
-  --color-status-busted-text: var(--color-status-busted);
-  --color-status-frozen-text: var(--color-status-frozen);
-  --color-status-flip7-text: var(--color-status-flip7);
-  --color-accent-success-text: var(--color-accent-success);
-  --color-accent-info-text: var(--color-accent-info);
+  /* Bright variants are readable as text on the dark ground. */
+  --color-status-active-text: #5be3bd;
+  --color-status-busted-text: #ff7b80;
+  --color-status-frozen-text: #ffaa66;
+  --color-status-flip7-text: #ffd36b;
+  --color-accent-second-text: #ff8fbf;
+  --color-accent-three-text: #a994ff;
+  --color-accent-success-text: #5be3bd;
+  --color-accent-info-text: #8db6ff;
+}
+
+/*
+ * One color per seat (cycled every 8 players), used by the avatars.
+ * Pastel on the light theme and translucent on the dark one, so a
+ * player's color never reads as a game signal.
+ */
+.seat-0 {
+  --seat-bg: #fff0c2;
+  --seat-fg: #7a5600;
+}
+.seat-1 {
+  --seat-bg: #ffe0ee;
+  --seat-fg: #a3175a;
+}
+.seat-2 {
+  --seat-bg: #e8e2ff;
+  --seat-fg: #4b33b8;
+}
+.seat-3 {
+  --seat-bg: #ffe6d1;
+  --seat-fg: #9a4a0b;
+}
+.seat-4 {
+  --seat-bg: #dde8ff;
+  --seat-fg: #1f4fb8;
+}
+.seat-5 {
+  --seat-bg: #e9f6d6;
+  --seat-fg: #4a7414;
+}
+.seat-6 {
+  --seat-bg: #d6f4fb;
+  --seat-fg: #0e6f86;
+}
+.seat-7 {
+  --seat-bg: #f9e0fd;
+  --seat-fg: #8b1fa3;
+}
+[data-theme='dark'] .seat-0 {
+  --seat-bg: rgb(255 200 61 / 0.18);
+  --seat-fg: #ffd36b;
+}
+[data-theme='dark'] .seat-1 {
+  --seat-bg: rgb(255 95 162 / 0.2);
+  --seat-fg: #ff8fbf;
+}
+[data-theme='dark'] .seat-2 {
+  --seat-bg: rgb(139 108 255 / 0.22);
+  --seat-fg: #b3a2ff;
+}
+[data-theme='dark'] .seat-3 {
+  --seat-bg: rgb(255 139 43 / 0.2);
+  --seat-fg: #ffaa66;
+}
+[data-theme='dark'] .seat-4 {
+  --seat-bg: rgb(76 141 255 / 0.2);
+  --seat-fg: #8db6ff;
+}
+[data-theme='dark'] .seat-5 {
+  --seat-bg: rgb(155 211 74 / 0.2);
+  --seat-fg: #b8e27a;
+}
+[data-theme='dark'] .seat-6 {
+  --seat-bg: rgb(46 197 230 / 0.2);
+  --seat-fg: #7fd9ee;
+}
+[data-theme='dark'] .seat-7 {
+  --seat-bg: rgb(232 121 249 / 0.2);
+  --seat-fg: #f0a6fa;
+}
+.seat-none {
+  --seat-bg: var(--color-surface-overlay);
+  --seat-fg: var(--color-text-secondary);
 }
 
 html,
@@ -107,25 +186,32 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-status-active);
-  outline-offset: 2px;
-  border-radius: 4px;
+/*
+ * Keyboard focus. Info blue: passes 3:1 against both grounds, unlike the
+ * mint accent. No border-radius here, so the outline follows each
+ * element's own corners; and in the base layer, so a component can swap
+ * it for its own ring (eg. the text fields).
+ */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent-info-text);
+    outline-offset: 2px;
+  }
 }
 
 /* Highlight the card the user has just drawn. Plays once at mount. */
 @keyframes card-flash-in {
   0% {
     transform: scale(0.85);
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+    box-shadow: 0 0 0 0 rgb(31 209 160 / 0);
   }
   40% {
     transform: scale(1.08);
-    box-shadow: 0 0 0 6px rgba(99, 102, 241, 0.55);
+    box-shadow: 0 0 0 6px rgb(31 209 160 / 0.55);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(99, 102, 241, 0);
+    box-shadow: 0 0 0 0 rgb(31 209 160 / 0);
   }
 }
 
@@ -264,8 +350,185 @@ body {
   animation: confetti-spin 18s linear infinite reverse;
 }
 
+/* ---------- Action-card animations (EventSplash) ---------- */
+/*
+ * Every element of an animation carries its FINAL look in its own style;
+ * the keyframes only describe where it comes from. With reduced motion the
+ * animations are dropped and the finished scene shows at once.
+ */
+@keyframes fx-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes fx-slam {
+  from {
+    opacity: 0;
+    transform: scale(3) rotate(-30deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.9) rotate(3deg);
+  }
+  75% {
+    transform: scale(1.05) rotate(-8deg);
+  }
+}
+@keyframes fx-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-10px);
+  }
+  40% {
+    transform: translateX(9px);
+  }
+  60% {
+    transform: translateX(-6px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fx-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+}
+@keyframes fx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0) rotate(-20deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.25) rotate(6deg);
+  }
+}
+@keyframes fx-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+@keyframes fx-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-260px) rotate(-14deg);
+  }
+  70% {
+    transform: translateY(10px) rotate(3deg);
+  }
+}
+/* Torn card halves: start whole, end at their own (torn apart) position. */
+@keyframes fx-tear {
+  from {
+    transform: none;
+  }
+}
+@keyframes fx-deal {
+  from {
+    opacity: 0;
+    transform: translate(170px, -440px) rotate(50deg);
+  }
+}
+@keyframes fx-left {
+  from {
+    opacity: 0;
+    transform: translateX(-260px) rotate(-30deg);
+  }
+  70% {
+    transform: translateX(-22px) rotate(-2deg);
+  }
+}
+@keyframes fx-right {
+  from {
+    opacity: 0;
+    transform: translateX(260px) rotate(30deg);
+  }
+  70% {
+    transform: translateX(22px) rotate(2deg);
+  }
+}
+@keyframes fx-flash {
+  from {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.8;
+  }
+}
+@keyframes how-deal {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.8);
+  }
+}
+@keyframes how-hop {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes podium-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes home-float {
+  to {
+    transform: translateY(-6px);
+  }
+}
+@keyframes fx-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes fx-fan {
+  from {
+    opacity: 0;
+    transform: rotate(0deg) scale(0.6);
+  }
+}
+@keyframes fx-fall {
+  from {
+    opacity: 1;
+    transform: translateY(-60px) rotate(0deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(110vh) rotate(600deg);
+  }
+}
+
 /* Respect users who ask for less motion: keep things instant. */
 @media (prefers-reduced-motion: reduce) {
+  /* The splash animations are set inline, hence !important. */
+  .fx,
+  .fx * {
+    animation: none !important;
+  }
   .card-flash-in,
   .anim-float,
   .anim-twinkle,

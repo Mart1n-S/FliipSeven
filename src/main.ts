@@ -8,8 +8,10 @@ import '@fontsource/geist/400.css'
 import '@fontsource/geist/500.css'
 import '@fontsource/geist/600.css'
 import '@fontsource/geist/700.css'
-import '@fontsource/geist-mono/400.css'
-import '@fontsource/geist-mono/500.css'
+// Big Shoulders Display - condensed display face for scores, titles and
+// the action-card animations.
+import '@fontsource/big-shoulders-display/800'
+import '@fontsource/big-shoulders-display/900'
 
 import App from './App.vue'
 import { router } from '@/presentation/router'

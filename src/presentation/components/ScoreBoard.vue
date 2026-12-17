@@ -1,74 +1,86 @@
 <script setup lang="ts">
-import type { Player } from '@/domain/entities/Player'
-import Avatar from '@/presentation/components/Avatar.vue'
+import { computed } from 'vue'
+import { createDeck } from '@/domain/deck/createDeck'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import rulesPdfUrl from '@/presentation/assets/rules/regles-flip7.pdf?url'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     roundNumber: number
-    dealer: Player | null
     deckSize: number
     discardSize: number
+    /** Show the draw / discard meter (hidden between rounds and at the end). */
+    showDeck?: boolean
     /** Leaders tied at >= 200: the current round is a tie-break round. */
     tieBreak?: boolean
   }>(),
-  { tieBreak: false },
+  { showDeck: true, tieBreak: false },
 )
 
 defineEmits<{
   quit: []
   history: []
 }>()
+
+/** Every card of the game, wherever it is (draw pile, discard, rows). */
+const TOTAL_CARDS = createDeck().length
+
+/** Share of the whole deck still in the draw pile, as a CSS width. */
+const deckShare = computed(
+  () => `${Math.round((Math.min(props.deckSize, TOTAL_CARDS) / TOTAL_CARDS) * 100)}%`,
+)
 </script>
 
 <template>
-  <header
-    class="sticky top-0 z-10 border-b border-surface-border bg-surface-base/95 px-4 pt-3 pb-4 backdrop-blur"
-  >
-    <!-- Top row : Manche + Donneur + icon buttons -->
-    <div class="flex items-center justify-between gap-3">
-      <div class="flex min-w-0 items-center gap-2">
-        <span
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-surface-raised px-2.5 py-1 text-[10px] font-semibold tracking-wider uppercase ring-1 ring-surface-border"
-        >
-          <span class="text-text-tertiary">Manche</span>
-          <span class="font-mono text-text-primary tabular-nums">{{
-            roundNumber.toString().padStart(2, '0')
-          }}</span>
-        </span>
-
+  <header class="sticky top-0 z-10 border-b border-surface-border bg-surface-base/95 backdrop-blur">
+    <div
+      class="mx-auto flex max-w-[65rem] flex-wrap items-center gap-x-6 pt-1.5 pr-2 pb-2.5 pl-4 lg:px-4 lg:py-2"
+    >
+      <!-- Round number + tie-break flag -->
+      <div class="order-1 flex h-11 items-center gap-2">
+        <p class="flex items-baseline gap-1.5 text-[15px] text-text-secondary">
+          Manche
+          <span
+            class="font-display text-[26px] leading-none font-extrabold text-text-primary tabular-nums"
+            >{{ roundNumber }}</span
+          >
+        </p>
         <span
           v-if="tieBreak"
-          class="inline-flex shrink-0 items-center rounded-md bg-status-flip7/15 px-2 py-1 text-[10px] font-semibold tracking-wider text-status-flip7-text uppercase ring-1 ring-status-flip7/30"
+          class="rounded-full bg-status-flip7/20 px-2 py-0.5 text-xs font-semibold text-status-flip7-text"
           title="Égalité en tête : manche de départage"
         >
           Départage
         </span>
-
-        <div v-if="dealer" class="flex min-w-0 items-center gap-1.5">
-          <span class="hidden shrink-0 text-[11px] text-text-tertiary sm:inline">Donneur</span>
-          <!-- Mobile: just the dealer's initials (no pill) to save width. -->
-          <Avatar
-            :pseudo="dealer.pseudo"
-            size="sm"
-            class="sm:hidden"
-            :title="`Donneur : ${dealer.pseudo}`"
-          />
-          <!-- >= sm: full pill with the dealer's pseudo. -->
-          <span
-            class="hidden min-w-0 items-center gap-1.5 rounded-full bg-surface-raised py-0.5 pr-3 pl-0.5 ring-1 ring-surface-border sm:inline-flex"
-          >
-            <Avatar :pseudo="dealer.pseudo" size="sm" />
-            <span class="truncate text-xs font-medium text-text-primary">{{ dealer.pseudo }}</span>
-          </span>
-        </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1">
+      <!-- Draw pile / discard meter. Full width on phones, inline on desktop. -->
+      <div
+        v-if="showDeck"
+        class="order-3 flex basis-full items-center gap-2.5 pr-1 text-[13px] text-text-secondary tabular-nums lg:order-2 lg:max-w-md lg:flex-1 lg:basis-auto"
+        data-testid="deck-meter"
+      >
+        <span
+          >Pioche <b class="font-semibold text-text-primary">{{ deckSize }}</b></span
+        >
+        <span
+          class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-border"
+          aria-hidden="true"
+        >
+          <span
+            class="block h-full rounded-full bg-text-secondary transition-[width] duration-300"
+            :style="{ width: deckShare }"
+          />
+        </span>
+        <span
+          >Défausse <b class="font-semibold text-text-primary">{{ discardSize }}</b></span
+        >
+      </div>
+
+      <div class="order-2 ml-auto flex shrink-0 items-center gap-0.5 lg:order-3">
         <button
           type="button"
-          class="rounded-lg p-2 text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
+          class="flex size-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
           aria-label="Voir l'historique de la partie"
           @click="$emit('history')"
         >
@@ -90,7 +102,7 @@ defineEmits<{
           :href="rulesPdfUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="rounded-lg p-2 text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
+          class="flex size-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
           aria-label="Ouvrir le PDF des règles"
         >
           <!-- info (i) -->
@@ -113,7 +125,7 @@ defineEmits<{
 
         <button
           type="button"
-          class="rounded-lg p-2 text-text-secondary transition hover:bg-surface-raised hover:text-status-busted-text"
+          class="flex size-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-raised hover:text-status-busted-text"
           aria-label="Quitter la partie"
           @click="$emit('quit')"
         >
@@ -130,51 +142,6 @@ defineEmits<{
             />
           </svg>
         </button>
-      </div>
-    </div>
-
-    <!-- Stats tiles : pioche + défausse -->
-    <div class="mt-3 grid grid-cols-2 gap-2">
-      <div
-        class="relative overflow-hidden rounded-xl bg-surface-raised px-3 py-2.5 ring-1 ring-surface-border"
-      >
-        <p class="text-[10px] font-semibold tracking-wider text-text-tertiary uppercase">Pioche</p>
-        <p class="mt-0.5 font-mono text-2xl font-bold text-text-primary tabular-nums">
-          {{ deckSize }}
-        </p>
-        <!-- card silhouette -->
-        <svg
-          class="absolute top-1.5 right-2 size-8 text-text-quaternary"
-          viewBox="0 0 24 32"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          aria-hidden="true"
-        >
-          <rect x="1" y="1" width="22" height="30" rx="3" />
-        </svg>
-      </div>
-
-      <div
-        class="relative overflow-hidden rounded-xl bg-surface-raised px-3 py-2.5 ring-1 ring-surface-border"
-      >
-        <p class="text-[10px] font-semibold tracking-wider text-text-tertiary uppercase">
-          Défausse
-        </p>
-        <p class="mt-0.5 font-mono text-2xl font-bold text-text-primary tabular-nums">
-          {{ discardSize }}
-        </p>
-        <svg
-          class="absolute top-1.5 right-2 size-8 text-text-quaternary"
-          viewBox="0 0 24 32"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          aria-hidden="true"
-        >
-          <rect x="3" y="3" width="20" height="28" rx="3" />
-          <rect x="1" y="1" width="20" height="28" rx="3" />
-        </svg>
       </div>
     </div>
   </header>

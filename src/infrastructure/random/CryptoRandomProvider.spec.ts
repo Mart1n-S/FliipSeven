@@ -20,6 +20,18 @@ describe('CryptoRandomProvider', () => {
     }
   })
 
+  it('spreads its draws evenly: no value comes up more than the others', () => {
+    // 70 000 draws over 7 values: 10 000 expected each, give or take ~95
+    // (one standard deviation). A 6 % margin is over 6 standard deviations,
+    // so a fair source never fails it while a skewed one would.
+    const max = 7
+    const counts: number[] = Array.from({ length: max }, () => 0)
+    for (let i = 0; i < 70_000; i += 1) counts[rng.nextInt(max)]! += 1
+    for (const count of counts) {
+      expect(Math.abs(count - 10_000)).toBeLessThan(600)
+    }
+  })
+
   it('actually reaches both ends of the range over many draws', () => {
     let seenZero = false
     let seenMax = false

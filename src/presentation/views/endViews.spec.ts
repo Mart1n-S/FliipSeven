@@ -8,7 +8,7 @@ import GameEndView from '@/presentation/views/GameEndView.vue'
 import RoundEndView from '@/presentation/views/RoundEndView.vue'
 
 function withTotals(phase: GameState['phase'], totals: readonly number[]): GameState {
-  const base = createGame(['Alice', 'Bob', 'Chloé'].slice(0, totals.length), [])
+  const base = createGame(['Alice', 'Bob', 'Chloé', 'Dan'].slice(0, totals.length), [])
   return {
     ...base,
     phase,
@@ -63,7 +63,7 @@ describe('RoundEndView', () => {
       props: { game: withTotals('between-rounds', [0, 10]), roundScores: [0, 10], roundEnd },
     })
 
-    expect(wrapper.text()).toContain('+10 pts ce tour')
+    expect(wrapper.text()).toContain('+10 cette manche')
     expect(wrapper.text()).toContain('Arrêté')
     expect(wrapper.text()).toContain('garde ses points')
     expect(wrapper.text()).not.toMatch(/gelé/i)
@@ -76,5 +76,36 @@ describe('GameEndView', () => {
 
     expect(wrapper.get('h2').text()).toBe('Bob gagne')
     expect(wrapper.text()).not.toContain('ex æquo')
+  })
+
+  it('puts the top three on a podium (2nd, 1st, 3rd) and lists the others below', () => {
+    const wrapper = mount(GameEndView, {
+      props: { game: withTotals('finished', [190, 215, 205, 40]) },
+    })
+
+    const steps = wrapper.findAll('[data-testid="podium-step"]')
+    expect(steps.map((step) => step.text())).toEqual([
+      expect.stringMatching(/Chloé\s*205.*2e/s),
+      expect.stringMatching(/Bob\s*215.*1er/s),
+      expect.stringMatching(/Alice\s*190.*3e/s),
+    ])
+    expect(wrapper.text()).toContain('Dan')
+  })
+
+  it('shows a two-step podium for two players', () => {
+    const wrapper = mount(GameEndView, { props: { game: withTotals('finished', [120, 204]) } })
+
+    expect(wrapper.findAll('[data-testid="podium-step"]')).toHaveLength(2)
+  })
+
+  it('offers to replay with the same players or to go back home', async () => {
+    const wrapper = mount(GameEndView, { props: { game: withTotals('finished', [190, 215]) } })
+
+    await wrapper.get('button:first-of-type').trigger('click')
+    const buttons = wrapper.findAll('button')
+    await buttons.find((b) => b.text() === "Retour à l'accueil")!.trigger('click')
+
+    expect(wrapper.emitted('replay')).toHaveLength(1)
+    expect(wrapper.emitted('home')).toHaveLength(1)
   })
 })

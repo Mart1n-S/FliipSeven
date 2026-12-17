@@ -1,4 +1,4 @@
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, watch, type Ref } from 'vue'
 import { useGameStore } from '@/presentation/stores/gameStore'
 
 /** Default tempo between two auto-dealt cards (ms). */
@@ -21,8 +21,11 @@ const DEFAULT_DEAL_DELAY_MS = 600
  * Keeping the timing out of the store has two benefits:
  *  - tests of the store stay synchronous and deterministic
  *  - the delay can be tuned per view (eg. faster on a "skip intro" mode)
+ *
+ * `paused` holds the deal while it is true (an action-card animation is
+ * playing) so no card is dealt while the players are looking away.
  */
-export function useAutoDeal(delayMs: number = DEFAULT_DEAL_DELAY_MS) {
+export function useAutoDeal(delayMs: number = DEFAULT_DEAL_DELAY_MS, paused?: Ref<boolean>) {
   const store = useGameStore()
 
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -37,6 +40,7 @@ export function useAutoDeal(delayMs: number = DEFAULT_DEAL_DELAY_MS) {
   function shouldAutoDeal(): boolean {
     const game = store.game
     if (game === null) return false
+    if (paused?.value === true) return false
     if (game.phase !== 'in-round') return false
     if (game.pendingAction !== null) return false
     // Forced draws are auto-driven only while the initial deal is
@@ -62,6 +66,7 @@ export function useAutoDeal(delayMs: number = DEFAULT_DEAL_DELAY_MS) {
       store.game?.pendingAction,
       store.game?.forcedDraws,
       store.game?.phase,
+      paused?.value,
     ],
     () => scheduleNext(),
     { immediate: true, deep: false },

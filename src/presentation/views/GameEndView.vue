@@ -10,7 +10,10 @@ const props = defineProps<{
 }>()
 
 defineEmits<{
+  /** Start a new game with the same players. */
   replay: []
+  /** Leave for the home screen (the caller asks for confirmation). */
+  home: []
 }>()
 
 const standings = computed(() => getStandings(props.game))
@@ -30,78 +33,184 @@ function competitionRank(player: Player): number {
   return standings.value.filter((p) => p.totalScore > player.totalScore).length
 }
 
-/**
- * Visual treatment per podium rank.
- * - 1st : amber ring + tinted surface (winner card already standalone)
- * - 2nd : slate ring (silver hint)
- * - 3rd : darker amber ring (bronze hint)
- * - rest: default raised surface
- */
-function rankClasses(rank: number): string {
-  if (rank === 0) return 'bg-status-flip7/10 ring-2 ring-status-flip7'
-  if (rank === 1) return 'bg-surface-raised ring-1 ring-slate-500/60'
-  if (rank === 2) return 'bg-surface-raised ring-1 ring-amber-900/60'
-  return 'bg-surface-raised ring-1 ring-surface-border'
-}
-
-function rankBadgeClasses(rank: number): string {
-  if (rank === 0) return 'bg-status-flip7 text-text-inverse'
-  if (rank === 1) return 'bg-slate-400 text-text-inverse'
-  if (rank === 2) return 'bg-amber-800 text-amber-100'
-  return 'bg-surface-overlay text-text-secondary'
+/** Seat index of a player (their position at the table), for the avatar color. */
+function seatOf(player: Player): number {
+  return props.game.players.findIndex((p) => p.id === player.id)
 }
 
 function rankLabel(rank: number): string {
   return rank === 0 ? '1er' : `${rank + 1}e`
 }
+
+/**
+ * The three steps of the podium, by place (1st, 2nd, 3rd): height, color
+ * and when it rises. The 3rd rises first and the winner last, for the
+ * suspense; each player lands on their step right after it.
+ */
+const STEPS = [
+  { height: 'h-28 lg:h-36', tone: 'bg-status-flip7', delay: 1.05 },
+  { height: 'h-20 lg:h-26', tone: 'bg-status-stayed', delay: 0.6 },
+  { height: 'h-14 lg:h-18', tone: 'bg-status-frozen', delay: 0.25 },
+] as const
+
+/** Podium shown left to right as 2nd, 1st, 3rd (fewer steps with 2 players). */
+const podium = computed(() => {
+  const top = standings.value.slice(0, 3)
+  const order = top.length >= 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0]
+  return order.flatMap((place) => {
+    const player = top[place]
+    const step = STEPS[place]
+    if (player === undefined || step === undefined) return []
+    return [{ player, place, rank: competitionRank(player), ...step }]
+  })
+})
+
+/** Everyone after the podium, in order. */
+const others = computed(() => standings.value.slice(3))
+
+const PALETTE = ['#4c8dff', '#ff5fa2', '#1fd1a0', '#ffc83d', '#8b6cff', '#ff8b2b']
+const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
+  left: `${2 + ((i * 41) % 96)}%`,
+  color: PALETTE[i % PALETTE.length],
+  delay: `${(1.3 + (i % 6) * 0.18).toFixed(2)}s`,
+  duration: `${(2.4 + (i % 4) * 0.35).toFixed(2)}s`,
+}))
 </script>
 
 <template>
-  <section class="flex flex-1 flex-col gap-5 px-4 py-6">
+  <section
+    class="fx relative mx-auto flex w-full max-w-[42rem] flex-1 flex-col gap-6 px-4 pt-6 pb-6 lg:pt-10"
+  >
+    <!-- One shower of confetti when the winner lands on the podium. -->
+    <div class="pointer-events-none fixed inset-0 z-20 overflow-hidden" aria-hidden="true">
+      <span
+        v-for="(piece, i) in CONFETTI"
+        :key="i"
+        class="absolute top-0 h-3.5 w-2.5 rounded-[2px] opacity-0"
+        :style="{
+          left: piece.left,
+          background: piece.color,
+          animation: `fx-fall ${piece.duration} cubic-bezier(.3,.5,.6,1) ${piece.delay} both`,
+        }"
+      />
+    </div>
+
     <header class="text-center">
-      <p class="text-[10px] font-semibold tracking-widest text-status-flip7-text uppercase">
+      <p
+        class="text-sm font-semibold text-status-flip7-text"
+        style="animation: fx-rise 0.4s ease-out 0.05s both"
+      >
         Partie terminée
       </p>
-      <h2 v-if="winner" class="mt-2 text-4xl font-bold tracking-tight text-text-primary">
-        <span class="text-status-flip7-text">{{ winner.pseudo }}</span>
-        gagne
+      <h2
+        v-if="winner"
+        class="mt-1 font-display text-[56px] leading-[0.95] font-black text-text-primary lg:text-[72px]"
+        style="animation: fx-slam 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) 1.5s both"
+      >
+        {{ winner.pseudo }} gagne
       </h2>
-      <p class="mt-3 font-mono text-xs text-text-tertiary tabular-nums">
-        {{ topScore }} pts · {{ roundsPlayed }} {{ roundsPlayed > 1 ? 'manches' : 'manche' }} ·
-        seuil {{ WIN_THRESHOLD }}
+      <p
+        class="mt-2 text-sm text-text-secondary tabular-nums lg:text-base"
+        style="animation: fx-rise 0.4s ease-out 1.8s both"
+      >
+        {{ topScore }} points en {{ roundsPlayed }}
+        {{ roundsPlayed > 1 ? 'manches' : 'manche' }} (objectif {{ WIN_THRESHOLD }})
       </p>
     </header>
 
-    <ol class="flex flex-col gap-2">
+    <!-- Podium: 2nd, 1st, 3rd. -->
+    <ol class="flex items-end justify-center gap-2 lg:gap-3" aria-label="Podium">
       <li
-        v-for="player in standings"
+        v-for="step in podium"
+        :key="step.player.id"
+        class="flex w-28 min-w-0 flex-col items-center lg:w-40"
+        data-testid="podium-step"
+      >
+        <div
+          class="flex w-full min-w-0 flex-col items-center"
+          :style="{
+            animation: `fx-pop 0.45s cubic-bezier(.2,.8,.3,1.2) ${(step.delay + 0.4).toFixed(2)}s both`,
+          }"
+        >
+          <svg
+            v-if="step.place === 0"
+            viewBox="0 0 24 24"
+            class="mb-1 size-8 text-status-flip7 lg:size-10"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M3 8l4.5 3.5L12 4l4.5 7.5L21 8l-2 11H5L3 8z" />
+          </svg>
+          <Avatar :pseudo="step.player.pseudo" :seat="seatOf(step.player)" size="lg" />
+          <span
+            class="mt-1.5 max-w-full truncate text-sm font-semibold text-text-primary lg:text-base"
+            >{{ step.player.pseudo }}</span
+          >
+          <span
+            class="font-display text-2xl leading-none font-extrabold text-text-primary tabular-nums lg:text-3xl"
+            >{{ step.player.totalScore }}</span
+          >
+          <span class="sr-only">points, {{ rankLabel(step.rank) }}</span>
+        </div>
+        <div
+          class="mt-2 flex w-full origin-bottom justify-center rounded-t-2xl pt-2 font-display text-4xl leading-none font-black text-[#14112a] lg:text-5xl"
+          :class="[step.height, step.tone]"
+          :style="{
+            animation: `podium-rise 0.5s cubic-bezier(.2,.8,.3,1) ${step.delay}s both`,
+          }"
+          aria-hidden="true"
+        >
+          {{ step.rank + 1 }}
+        </div>
+      </li>
+    </ol>
+
+    <!-- The rest of the table, after the podium. -->
+    <ol
+      v-if="others.length > 0"
+      class="flex flex-col gap-2"
+      style="animation: fx-rise 0.4s ease-out 2s both"
+    >
+      <li
+        v-for="player in others"
         :key="player.id"
-        class="flex items-center gap-3 rounded-xl px-3 py-2.5"
-        :class="rankClasses(competitionRank(player))"
+        class="flex items-center gap-3 rounded-2xl bg-surface-raised px-3 py-2.5 ring-1 ring-surface-border"
       >
         <span
-          class="flex size-9 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums"
-          :class="rankBadgeClasses(competitionRank(player))"
+          class="w-8 shrink-0 text-center font-display text-xl font-black text-text-tertiary tabular-nums"
         >
-          {{ rankLabel(competitionRank(player)) }}
+          {{ competitionRank(player) + 1 }}
         </span>
-        <Avatar :pseudo="player.pseudo" size="sm" />
-        <span class="min-w-0 flex-1 truncate font-semibold text-text-primary">{{
+        <Avatar :pseudo="player.pseudo" :seat="seatOf(player)" size="sm" />
+        <span class="min-w-0 flex-1 truncate text-[15px] font-semibold text-text-primary">{{
           player.pseudo
         }}</span>
-        <span class="shrink-0 font-mono text-lg font-bold text-text-primary tabular-nums">
+        <span
+          class="shrink-0 font-display text-[26px] leading-none font-extrabold text-text-primary tabular-nums"
+        >
           {{ player.totalScore }}
-          <span class="text-xs font-normal text-text-tertiary">pts</span>
         </span>
       </li>
     </ol>
 
-    <button
-      type="button"
-      class="mt-auto w-full rounded-xl bg-status-active px-6 py-4 text-lg font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-[0.98]"
-      @click="$emit('replay')"
+    <div
+      class="mt-auto flex flex-col gap-2 md:flex-row md:justify-center md:gap-3"
+      style="animation: fx-rise 0.4s ease-out 2.1s both"
     >
-      Rejouer
-    </button>
+      <button
+        type="button"
+        class="h-13 w-full rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] md:h-14 md:w-auto md:min-w-64 md:px-12 md:text-lg"
+        @click="$emit('replay')"
+      >
+        Rejouer
+      </button>
+      <button
+        type="button"
+        class="h-12 w-full rounded-2xl bg-surface-raised px-6 text-base font-semibold text-text-primary ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] md:h-14 md:w-auto md:px-8"
+        @click="$emit('home')"
+      >
+        Retour à l'accueil
+      </button>
+    </div>
   </section>
 </template>

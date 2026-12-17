@@ -34,11 +34,15 @@ const isValid = computed(
     duplicates.value.length === 0,
 )
 
-const errorMessage = computed<string | null>(() => {
-  if (hasEmpty.value) return 'Chaque joueur doit avoir un pseudo.'
-  if (duplicates.value.length > 0) return 'Deux joueurs ne peuvent pas avoir le même pseudo.'
-  return null
-})
+// Two players with the same name is a real mistake (shown as an error);
+// empty fields are just the form not being filled in yet (a hint).
+const errorMessage = computed<string | null>(() =>
+  duplicates.value.length > 0 ? 'Deux joueurs ne peuvent pas avoir le même pseudo.' : null,
+)
+
+const hint = computed<string | null>(() =>
+  hasEmpty.value ? 'Donnez un pseudo à chaque joueur pour démarrer.' : null,
+)
 
 function addPlayer() {
   if (pseudos.value.length < MAX_PLAYERS) pseudos.value.push('')
@@ -60,11 +64,13 @@ function back() {
 </script>
 
 <template>
-  <main class="flex min-h-full flex-col p-6">
-    <header class="mb-6 flex items-center gap-3">
+  <main
+    class="mx-auto flex min-h-full w-full max-w-md flex-col px-4 pt-4 pb-6 md:max-w-3xl md:justify-center md:px-8 md:py-12"
+  >
+    <header class="mb-6 flex items-center gap-3 md:mb-8 md:gap-4">
       <button
         type="button"
-        class="flex size-10 items-center justify-center rounded-lg bg-surface-raised text-text-secondary ring-1 ring-surface-border transition hover:ring-slate-500"
+        class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-surface-raised text-text-secondary ring-1 ring-surface-border transition hover:ring-text-tertiary"
         aria-label="Retour à l'accueil"
         @click="back"
       >
@@ -83,25 +89,23 @@ function back() {
         </svg>
       </button>
       <div class="min-w-0 flex-1">
-        <p class="text-[10px] font-semibold tracking-widest text-status-active-text uppercase">
-          Nouvelle partie
-        </p>
-        <h1 class="text-2xl font-bold text-text-primary">Qui joue ?</h1>
+        <p class="text-sm text-text-secondary md:text-base">Nouvelle partie</p>
+        <h1
+          class="font-display text-[40px] leading-none font-black text-text-primary md:text-[64px]"
+        >
+          Qui joue ?
+        </h1>
       </div>
     </header>
 
-    <form class="flex flex-1 flex-col gap-4" @submit.prevent="start">
-      <div class="flex items-center justify-between">
-        <p class="font-mono text-xs text-text-tertiary tabular-nums">
-          <span class="text-text-secondary">{{ pseudos.length }}</span>
-          <span class="text-text-tertiary">/ {{ MAX_PLAYERS }} joueurs</span>
-        </p>
-        <p class="text-[10px] tracking-wider text-text-tertiary uppercase">
-          Min. {{ MIN_PLAYERS }}
-        </p>
-      </div>
+    <form class="flex flex-1 flex-col gap-4 md:flex-none md:gap-5" @submit.prevent="start">
+      <p class="text-[13px] text-text-tertiary tabular-nums md:text-[15px]">
+        <span class="font-semibold text-text-secondary">{{ pseudos.length }}</span>
+        {{ pseudos.length > 1 ? 'joueurs' : 'joueur' }} sur {{ MAX_PLAYERS }} possibles,
+        {{ MIN_PLAYERS }} au minimum
+      </p>
 
-      <ul class="flex flex-col gap-2">
+      <ul class="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-x-6 md:gap-y-3">
         <li v-for="(_, index) in pseudos" :key="index">
           <PlayerInput
             v-model="pseudos[index]!"
@@ -115,7 +119,7 @@ function back() {
 
       <button
         type="button"
-        class="rounded-xl border border-dashed border-surface-border bg-transparent px-4 py-3 text-sm font-medium text-text-secondary transition hover:border-status-active hover:text-status-active disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-surface-border disabled:hover:text-text-secondary"
+        class="h-12 rounded-2xl border-2 border-dashed border-surface-border bg-transparent px-4 text-[15px] font-semibold md:h-14 md:text-base text-text-secondary transition hover:border-status-active hover:text-status-active-text disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-surface-border disabled:hover:text-text-secondary"
         :disabled="pseudos.length >= MAX_PLAYERS"
         @click="addPlayer"
       >
@@ -124,16 +128,19 @@ function back() {
 
       <p
         v-if="errorMessage"
-        class="rounded-lg bg-status-busted/10 px-3 py-2 text-sm text-status-busted-text ring-1 ring-status-busted/30"
+        class="rounded-xl bg-status-busted/12 px-3 py-2.5 text-sm text-status-busted-text"
         role="alert"
       >
         {{ errorMessage }}
       </p>
 
-      <div class="mt-auto pt-4">
+      <div class="mt-auto flex flex-col items-center gap-3 pt-4 md:mt-4">
+        <p v-if="hint" class="text-center text-[13px] text-text-tertiary md:text-[15px]">
+          {{ hint }}
+        </p>
         <button
           type="submit"
-          class="w-full rounded-xl bg-status-active px-6 py-4 text-lg font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100"
+          class="h-14 w-full rounded-2xl bg-status-active px-6 text-lg font-bold md:h-14 md:w-auto md:min-w-72 md:px-12 text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100"
           :disabled="!isValid"
         >
           Démarrer la partie

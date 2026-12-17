@@ -5,15 +5,18 @@ import { useRouter } from 'vue-router'
 import ActionBar from '@/presentation/components/ActionBar.vue'
 import ConfirmDialog from '@/presentation/components/ConfirmDialog.vue'
 import EventBanner from '@/presentation/components/EventBanner.vue'
+import EventSplash from '@/presentation/components/EventSplash.vue'
 import HistoryPanel from '@/presentation/components/HistoryPanel.vue'
 import PlayerRow from '@/presentation/components/PlayerRow.vue'
 import ScoreBoard from '@/presentation/components/ScoreBoard.vue'
 import TargetSelectorModal from '@/presentation/components/TargetSelectorModal.vue'
 import { useActionResolution } from '@/presentation/composables/useActionResolution'
 import { useAutoDeal } from '@/presentation/composables/useAutoDeal'
+import { useEventSplash } from '@/presentation/composables/useEventSplash'
 import { isTieBreakRound } from '@/domain/rules/game'
 import { useGame } from '@/presentation/composables/useGame'
 import { useGameStore } from '@/presentation/stores/gameStore'
+import { roundEndTable } from '@/presentation/stores/roundSummary'
 import GameEndView from '@/presentation/views/GameEndView.vue'
 import RoundEndView from '@/presentation/views/RoundEndView.vue'
 
@@ -29,7 +32,6 @@ const {
   isForcedDraw,
   isDealPhase,
   currentDealee,
-  dealer,
   lastDrawnCardId,
   lastEvent,
   lastRoundScores,
@@ -39,15 +41,37 @@ const {
   resolve,
   startNextRound,
   reset,
+  newGame,
   dismissEvent,
 } = useGame()
 
 const { history } = storeToRefs(useGameStore())
 
-const { choices, requiresUserChoice } = useActionResolution()
+// Full-screen animation for the big moments (Stop, Seconde Chance, ...).
+const { splash, isPlaying: isSplashPlaying, dismiss: dismissSplash } = useEventSplash()
 
-// Auto-deal one card every ~600ms during the initial deal phase.
-useAutoDeal()
+// Cards with a single possible target resolve by themselves, once the
+// animation on screen is over.
+const { choices, requiresUserChoice } = useActionResolution(isSplashPlaying)
+
+/**
+ * A round that ends under one of those animations (Flip 7, elimination,
+ * Stop...) keeps its final table under it: the round-end screen or the
+ * podium only opens once the animation is over, so their own entrance is
+ * not played unseen behind it.
+ */
+const heldTable = computed(() => {
+  const current = game.value
+  const summary = lastRoundEnd.value
+  if (!isSplashPlaying.value || current === null || current.round !== null || summary === null) {
+    return null
+  }
+  return roundEndTable(current, summary)
+})
+
+// Auto-deal one card every ~600ms during the initial deal phase, holding
+// while an animation plays so no card is dealt unseen.
+useAutoDeal(undefined, isSplashPlaying)
 
 // Player whose turn the action bar acts on:
 //  - deal phase    : the current dealee (info only - bar is hidden)
@@ -56,6 +80,14 @@ useAutoDeal()
 const currentTurnPlayer = computed(
   () => currentDealee.value ?? forcedDrawTarget.value ?? activePlayer.value,
 )
+
+/** Seat index of that player, for the avatar color in the action bar. */
+const currentTurnSeat = computed(() => {
+  const player = currentTurnPlayer.value
+  if (player === null || game.value === null) return null
+  const index = game.value.players.findIndex((p) => p.id === player.id)
+  return index >= 0 ? index : null
+})
 
 const actionsDisabled = computed(() => pendingAction.value !== null)
 // The Trois à la suite target must receive all 3 cards: no "Stop" then.
@@ -78,14 +110,33 @@ const pendingOriginPseudo = computed(() => {
 const showQuitConfirm = ref(false)
 const showHistory = ref(false)
 
+// Leaving always wipes the saved game (scores between rounds, the final
+// standings once finished): ask first, whatever the phase.
 function requestQuit() {
-  // Only ask if a round is still in progress; once between rounds or
-  // finished, "Quitter" doesn't actually destroy in-progress play.
-  if (isInRound.value) {
-    showQuitConfirm.value = true
-  } else {
-    quit()
-  }
+  showQuitConfirm.value = true
+}
+
+const quitPrompt = computed(() =>
+  isFinished.value
+    ? {
+        title: "Retourner à l'accueil ?",
+        message: 'Le classement de cette partie ne sera plus affiché.',
+        confirm: 'Quitter',
+        cancel: 'Rester',
+      }
+    : {
+        title: 'Quitter la partie ?',
+        message: 'La partie en cours et tous les scores seront perdus.',
+        confirm: 'Quitter',
+        cancel: 'Continuer à jouer',
+      },
+)
+
+/** Same players, same seats, a brand new game. */
+function replay() {
+  const current = game.value
+  if (current === null) return
+  newGame(current.players.map((p) => p.pseudo))
 }
 
 function quit() {
@@ -99,45 +150,49 @@ function quit() {
   <main v-if="game" class="flex min-h-full flex-col">
     <ScoreBoard
       :round-number="game.roundNumber"
-      :dealer="dealer"
       :deck-size="game.deck.length"
       :discard-size="game.discard.length"
+      :show-deck="isInRound"
       :tie-break="isTieBreak"
       @quit="requestQuit"
       @history="showHistory = true"
     />
 
-    <!-- Transient event banner (bust / flip7 / round-end / etc.) -->
+    <!-- Transient event banner, during the round only: once the round is
+         over, the round-end screen already explains what happened. -->
     <Transition name="banner">
-      <EventBanner v-if="lastEvent" :event="lastEvent" @dismiss="dismissEvent" />
+      <EventBanner v-if="lastEvent && isInRound" :event="lastEvent" @dismiss="dismissEvent" />
     </Transition>
 
-    <!-- Forced draws banner (also takes priority during the deal phase
-         so a Flip Three triggered while dealing is visible to the user). -->
-    <div
+    <!-- Forced draws (also shown during the deal phase so a Trois à la suite
+         triggered while dealing is visible). -->
+    <p
       v-if="!pendingAction && isForcedDraw && forcedDrawTarget && game.forcedDraws"
-      class="border-b border-accent-info/30 bg-accent-info/10 px-4 py-2 text-sm text-accent-info-text"
+      class="mx-4 mt-3 rounded-xl bg-accent-three/12 px-3 py-2 text-sm text-accent-three-text lg:mx-auto lg:w-full lg:max-w-[65rem]"
     >
-      <span class="font-semibold">{{ forcedDrawTarget.pseudo }}</span> doit piocher encore
+      <span class="font-semibold">{{ forcedDrawTarget.pseudo }}</span> doit encore recevoir
       {{ game.forcedDraws.remaining }}
-      {{ game.forcedDraws.remaining > 1 ? 'cartes' : 'carte' }}
-      <span class="opacity-70">(Trois à la suite)</span>.
-    </div>
+      {{ game.forcedDraws.remaining > 1 ? 'cartes' : 'carte' }} (Trois à la suite).
+    </p>
 
     <!-- Initial deal phase indicator -->
-    <div
+    <p
       v-else-if="isDealPhase && currentDealee && !pendingAction"
-      class="border-b border-accent-success/30 bg-accent-success/10 px-4 py-2 text-sm text-accent-success-text"
+      class="mx-4 mt-3 rounded-xl bg-accent-success/12 px-3 py-2 text-sm text-accent-success-text lg:mx-auto lg:w-full lg:max-w-[65rem]"
     >
-      Distribution en cours - carte pour
+      Distribution en cours : carte pour
       <span class="font-semibold">{{ currentDealee.pseudo }}</span>
-    </div>
+    </p>
 
-    <section v-if="game.round" class="flex flex-1 flex-col gap-3 px-4 py-4">
+    <section
+      v-if="game.round"
+      class="mx-auto grid w-full max-w-[65rem] flex-1 content-start gap-2 px-4 py-3 lg:grid-cols-2 lg:gap-3 lg:py-5"
+    >
       <PlayerRow
         v-for="(playerState, index) in game.round.playerStates"
         :key="game.players[index]!.id"
         :player="game.players[index]!"
+        :seat="index"
         :state="playerState"
         :is-active="
           isDealPhase
@@ -146,6 +201,23 @@ function quit() {
         "
         :is-dealer="game.dealerIndex === index"
         :highlighted-card-id="lastDrawnCardId"
+      />
+    </section>
+
+    <!-- The round just ended under an animation: its last table stays behind it. -->
+    <section
+      v-else-if="heldTable"
+      class="mx-auto grid w-full max-w-[65rem] flex-1 content-start gap-2 px-4 py-3 lg:grid-cols-2 lg:gap-3 lg:py-5"
+      data-testid="held-table"
+    >
+      <PlayerRow
+        v-for="(seat, index) in heldTable"
+        :key="seat.player.id"
+        :player="seat.player"
+        :seat="index"
+        :state="seat.state"
+        :is-active="false"
+        :is-dealer="seat.isDealer"
       />
     </section>
 
@@ -159,11 +231,12 @@ function quit() {
     />
 
     <!-- Finished -->
-    <GameEndView v-else-if="isFinished" :game="game" @replay="quit" />
+    <GameEndView v-else-if="isFinished" :game="game" @replay="replay" @home="requestQuit" />
 
     <ActionBar
       v-if="showActionBar"
       :current-pseudo="currentTurnPlayer!.pseudo"
+      :current-seat="currentTurnSeat"
       :disabled="actionsDisabled"
       :can-stay="canStay"
       @draw="draw"
@@ -183,11 +256,11 @@ function quit() {
     <Transition name="dialog">
       <ConfirmDialog
         v-if="showQuitConfirm"
-        title="Quitter la partie ?"
-        message="La partie en cours et tous les scores seront perdus."
-        confirm-label="Quitter"
-        cancel-label="Continuer à jouer"
-        destructive
+        :title="quitPrompt.title"
+        :message="quitPrompt.message"
+        :confirm-label="quitPrompt.confirm"
+        :cancel-label="quitPrompt.cancel"
+        :destructive="!isFinished"
         @confirm="quit"
         @cancel="showQuitConfirm = false"
       />
@@ -196,13 +269,15 @@ function quit() {
     <Transition name="drawer">
       <HistoryPanel v-if="showHistory" :entries="history" @close="showHistory = false" />
     </Transition>
+
+    <EventSplash v-if="splash" :splash="splash" @done="dismissSplash" />
   </main>
 
   <main v-else class="flex min-h-full flex-col items-center justify-center gap-4 p-6">
     <p class="text-text-secondary">Aucune partie en cours.</p>
     <button
       type="button"
-      class="rounded-xl bg-status-active px-6 py-3 text-base font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-95"
+      class="h-13 rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-95"
       @click="router.replace({ name: 'home' })"
     >
       Retour à l'accueil

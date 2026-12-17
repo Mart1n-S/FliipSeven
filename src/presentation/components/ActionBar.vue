@@ -5,6 +5,8 @@ withDefaults(
   defineProps<{
     /** The pseudo of the player whose turn it currently is. */
     currentPseudo: string
+    /** Seat index of that player: drives the avatar color. */
+    currentSeat?: number | null
     /** Disable both buttons (eg. pending action, between rounds...). */
     disabled?: boolean
     /**
@@ -14,7 +16,7 @@ withDefaults(
      */
     canStay?: boolean
   }>(),
-  { disabled: false, canStay: true },
+  { currentSeat: null, disabled: false, canStay: true },
 )
 
 const emit = defineEmits<{
@@ -25,37 +27,42 @@ const emit = defineEmits<{
 
 <template>
   <footer
-    class="sticky bottom-0 z-10 border-t border-surface-border bg-surface-base/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur"
+    class="sticky bottom-0 z-10 border-t border-surface-border bg-surface-base/95 backdrop-blur"
   >
-    <!-- Current player chip : avatar + pseudo + label.
-         Keeps the eye on the right seat even when scrolled to the bottom
-         of a long player list. -->
-    <div class="mb-3 flex items-center justify-center gap-2">
-      <Avatar :pseudo="currentPseudo" size="sm" :active="true" />
-      <p class="text-xs tracking-wide text-text-tertiary uppercase">Au tour de</p>
-      <p class="text-sm font-semibold text-text-primary">{{ currentPseudo }}</p>
-    </div>
+    <div
+      class="mx-auto max-w-[32.5rem] px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:max-w-none md:px-6 md:pt-3.5 md:pb-5 lg:max-w-[65rem]"
+    >
+      <!-- Whose turn it is: keeps the eye on the right seat even when the
+           player list is scrolled. -->
+      <p
+        class="mb-2.5 flex items-center justify-center gap-2 text-sm text-text-secondary md:mb-3 md:text-base"
+      >
+        <Avatar :pseudo="currentPseudo" :seat="currentSeat" size="xs" />
+        Au tour de
+        <span class="font-semibold text-text-primary">{{ currentPseudo }}</span>
+      </p>
 
-    <div class="flex gap-2">
-      <button
-        v-if="canStay"
-        type="button"
-        data-testid="stay-button"
-        class="flex-1 rounded-xl bg-surface-raised px-4 py-3.5 text-base font-semibold text-text-primary ring-1 ring-surface-border transition hover:ring-slate-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:ring-surface-border"
-        :disabled="disabled"
-        @click="emit('stay')"
-      >
-        Stopper
-      </button>
-      <button
-        type="button"
-        data-testid="draw-button"
-        class="flex-[1.2] rounded-xl bg-status-active px-4 py-3.5 text-base font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100"
-        :disabled="disabled"
-        @click="emit('draw')"
-      >
-        Piocher
-      </button>
+      <div class="flex gap-2 md:gap-4">
+        <button
+          v-if="canStay"
+          type="button"
+          data-testid="stay-button"
+          class="h-13 flex-1 rounded-2xl bg-surface-raised px-4 text-base font-semibold md:h-15 md:text-2xl text-text-primary ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:ring-surface-border"
+          :disabled="disabled"
+          @click="emit('stay')"
+        >
+          S'arrêter
+        </button>
+        <button
+          type="button"
+          data-testid="draw-button"
+          class="h-13 flex-[1.3] rounded-2xl bg-status-active px-4 text-base font-bold md:h-15 md:text-2xl text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100"
+          :disabled="disabled"
+          @click="emit('draw')"
+        >
+          Piocher
+        </button>
+      </div>
     </div>
   </footer>
 </template>

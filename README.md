@@ -23,21 +23,21 @@ Flip 7 est un jeu de **stop ou encore** : manche après manche, chacun collectio
 2. **Stop ou encore.** Chacun son tour, chaque joueur choisit :
    - **Encore** : il reçoit une nouvelle carte ;
    - **Stop** : il sort de la manche et ajoutera ses points à son total en fin de manche.
-3. **Cartes Numéro (0 à 12).** Un numéro qu'on n'a pas encore : tout va bien. Un numéro qu'on possède déjà : on **saute**, la manche s'arrête pour ce joueur et il ne marque **aucun point**.
-4. **Flip 7.** Avec 7 cartes Numéro différentes, la manche s'arrête pour tout le monde. Le joueur gagne **15 points** de bonus, et tous les joueurs qui n'ont pas sauté comptent leurs points.
-5. **Fin de manche.** Quand tout le monde est sorti (Stop ou saut) ou après un Flip 7. Le Donneur passe le paquet à sa gauche. Les cartes jouées sont mises de côté et ne reviennent dans le paquet que lorsqu'il est vide.
+3. **Cartes Numéro (0 à 12).** Un numéro qu'on n'a pas encore : tout va bien. Un numéro qu'on possède déjà : on est **éliminé**, la manche s'arrête pour ce joueur et il ne marque **aucun point**.
+4. **Flip 7.** Avec 7 cartes Numéro différentes, la manche s'arrête pour tout le monde. Le joueur gagne **15 points** de bonus, et tous les joueurs qui n'ont pas été éliminés comptent leurs points.
+5. **Fin de manche.** Quand tout le monde est sorti (Stop ou élimination) ou après un Flip 7. Le Donneur passe le paquet à sa gauche. Les cartes jouées sont mises de côté et ne reviennent dans le paquet que lorsqu'il est vide.
 
 ### Cartes Bonus
 
 - **+2, +4, +6, +8, +10** : ajoutent leur valeur aux points.
 - **×2** : double la somme des cartes Numéro seulement, ni les Bonus ni les 15 points du Flip 7.
-- Les Bonus ne comptent pas pour le Flip 7, ne font jamais sauter, et sont perdus si l'on saute.
+- Les Bonus ne comptent pas pour le Flip 7, n'éliminent jamais, et sont perdus si l'on est éliminé.
 
 ### Cartes Spéciales (effet immédiat)
 
 - **Stop** : cible un joueur encore dans la manche (soi-même compris, obligatoirement si l'on est seul). Il sort immédiatement de la manche **et garde ses points**.
-- **Trois à la suite** : le joueur ciblé (éventuellement soi-même) reçoit les 3 prochaines cartes. La distribution s'**interrompt** s'il saute ou réalise un Flip 7. Une carte Spéciale révélée pendant l'effet compte parmi les 3 cartes mais n'est appliquée **qu'après**. Si le joueur a sauté, c'est lui qui doit alors cibler un autre joueur encore dans la manche.
-- **Seconde Chance** : se garde devant soi. Elle annule un doublon (le doublon et la Seconde Chance sont défaussés). Un joueur n'en a qu'une à la fois : une deuxième doit être donnée à un autre joueur encore dans la manche, ou est défaussée si personne ne peut la recevoir. Toutes sont défaussées en fin de manche.
+- **Trois à la suite** : le joueur ciblé (éventuellement soi-même) reçoit les 3 prochaines cartes. La distribution s'**interrompt** s'il est éliminé ou réalise un Flip 7. Une carte Spéciale révélée pendant l'effet compte parmi les 3 cartes mais n'est appliquée **qu'après**. Si le joueur a été éliminé, c'est lui qui doit alors cibler un autre joueur encore dans la manche.
+- **Seconde Chance** : se garde devant soi. Elle annule un doublon : seuls le numéro pioché en double et la Seconde Chance sont défaussés, la première carte de ce numéro reste en jeu. Un joueur n'en a qu'une à la fois : une deuxième doit être donnée à un autre joueur encore dans la manche, ou est défaussée si personne ne peut la recevoir. Toutes sont défaussées en fin de manche.
 
 ### Calcul des points
 
@@ -57,7 +57,7 @@ Exemples du livret : `3+11+5+7+10 = 36`, avec ×2 = `72`, avec +10 = `46`, Flip 
 | **Build**        | Vite + PWA (installable, mode hors-ligne)               |
 | **État**         | Pinia + pinia-plugin-persistedstate (reprise de partie) |
 | **Routing**      | Vue Router                                              |
-| **Styles**       | Tailwind CSS v4 + Geist / Geist Mono                    |
+| **Styles**       | Tailwind CSS v4 + Geist / Big Shoulders Display         |
 | **Utilitaires**  | VueUse                                                  |
 | **Tests**        | Vitest + @vue/test-utils                                |
 | **Qualité code** | ESLint + Prettier                                       |
@@ -130,7 +130,7 @@ Les tests couvrent le moteur de jeu (`domain/`), les cas d'usage (`application/`
 
 - **`officialRules.spec.ts`** : le miroir du livret officiel, une section `describe` par chapitre des règles et un test par règle, avec la phrase exacte du livret ;
 - **`fullGame.spec.ts`** : des centaines de parties aléatoires jouées de bout en bout, qui vérifient à chaque étape la conservation des 94 cartes et le respect des règles (interruption du Trois à la suite, calcul des points recalculé indépendamment, vainqueur unique, rotation du Donneur) ;
-- des tests unitaires par règle et par cas d'usage, ainsi que des tests de composants (barre d'action, bannières, écrans de fin).
+- des tests unitaires par règle et par cas d'usage, ainsi que des tests de composants (barre d'action, bannières, animations, écrans de fin).
 
 ## 🔍 Qualité du code
 
@@ -152,14 +152,22 @@ Deux workflows GitHub Actions :
 ## ✅ Fonctionnalités V1
 
 - Gestionnaire de partie complet sur un seul appareil (2–18 joueurs)
-- Règles officielles Flip 7 (livret français) : saut sur doublon, cartes Stop, Trois à la suite et Seconde Chance, Bonus, bonus Flip 7, manche de départage en cas d'égalité
+- Règles officielles Flip 7 (livret français) : élimination sur doublon, cartes Stop, Trois à la suite et Seconde Chance, Bonus, bonus Flip 7, manche de départage en cas d'égalité
 - Scoring automatique (additifs, ×2, bonus Flip 7 +15 pts)
 - Distribution automatique en début de manche
-- Récapitulatif de fin de manche : mains finales de chaque joueur, points gagnés et raison de fin (Flip 7, saut, carte Stop…)
+- Récapitulatif de fin de manche : mains finales de chaque joueur, points gagnés et raison de fin (Flip 7, élimination, carte Stop…)
 - Journal de partie pour résoudre les litiges (snapshots des mains par manche)
 - Persistance de la partie (reprise après fermeture du navigateur, y compris le détail de l'écran de fin de manche)
 - Thème clair / sombre (préférence OS détectée, persistée, sans flash au chargement)
 - PWA : installable sur l'écran d'accueil, mode hors-ligne
+- Animations plein écran pour les moments forts (carte Stop, Seconde Chance piochée ou utilisée, Trois à la suite, élimination, Flip 7) : 8 à 10 secondes pour lire, avec une barre de temps restant. Un appui permet de les passer, et elles sont désactivées si le système demande de réduire les animations. Une carte résolue automatiquement (une seule cible possible) attend la fin de l'animation en cours au lieu de la remplacer
+- Choix de la cible d'une carte Stop, Trois à la suite ou Seconde Chance : cartes, points de la manche et total provisoire de chaque joueur (total d'avant la manche + manche), sans avoir à revenir à la table
+- Historique : chaque fin de manche détaille le score d'avant, les points de la manche et le nouveau total
+- Pendant la manche, chaque joueur voit en grand ses points de la manche, et dessous son total provisoire détaillé (« 64 + 17 = 81 »)
+- Écran d'accueil avec un accès direct aux règles et « Comment jouer » : 8 exemples à faire défiler (piocher ou s'arrêter, doublon, Flip 7, cartes bonus, Seconde Chance, carte Stop, Trois à la suite, fin de partie à 200 points). Chacun s'affiche terminé et se rejoue avec son bouton « Lire » (pause et reprise possibles), un seul à la fois
+- Fin de partie animée : podium des trois premiers, puis « Rejouer » avec les mêmes joueurs. Si la manche se termine sur une animation (Flip 7, élimination, carte Stop), la table reste affichée dessous et l'écran de fin de manche ou le podium n'apparaît qu'une fois l'animation terminée
+- Confirmation avant de quitter une partie, à tout moment
+- Une couleur par joueur selon sa place autour de la table, et un jeton « D » sur l'avatar du Donneur
 - Design responsive mobile-first
 
 ## 🔜 Futures versions

@@ -31,8 +31,8 @@ const avatarSeed = computed(() => {
 </script>
 
 <template>
-  <div class="flex items-center gap-2">
-    <Avatar :pseudo="avatarSeed" size="md" />
+  <div class="flex items-center gap-2 md:gap-3">
+    <Avatar :pseudo="avatarSeed" :seat="index" size="lg" />
 
     <input
       type="text"
@@ -43,14 +43,14 @@ const avatarSeed = computed(() => {
       autocomplete="off"
       autocapitalize="words"
       spellcheck="false"
-      class="flex-1 rounded-lg bg-surface-raised px-3 py-2.5 text-base text-text-primary ring-1 ring-surface-border placeholder:text-text-tertiary focus:ring-2 focus:ring-status-active focus:outline-none"
+      class="h-12 min-w-0 flex-1 rounded-xl bg-surface-raised px-3 text-base text-text-primary md:h-14 md:px-4 md:text-lg ring-1 ring-surface-border placeholder:text-text-tertiary focus:ring-2 focus:ring-accent-info-text focus:outline-none"
       @input="onInput"
     />
 
     <button
       v-if="canRemove"
       type="button"
-      class="flex size-10 shrink-0 items-center justify-center rounded-lg text-text-tertiary ring-1 ring-surface-border transition hover:bg-surface-raised hover:text-status-busted hover:ring-status-busted/40"
+      class="flex size-12 shrink-0 items-center justify-center rounded-xl text-text-tertiary md:size-14 ring-1 ring-surface-border transition hover:bg-surface-raised hover:text-status-busted-text hover:ring-status-busted/40"
       :aria-label="`Retirer le joueur ${index + 1}`"
       @click="emit('remove')"
     >
