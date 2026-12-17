@@ -1,69 +1,71 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
 
 const props = withDefaults(
   defineProps<{
     pseudo: string
-    /** Player status, used to tint the ring and dim the avatar. */
-    status?: PlayerStatus | null
-    /** Highlight the avatar as the seat to watch (active player). */
-    active?: boolean
-    size?: 'sm' | 'md' | 'lg'
+    /**
+     * Seat index of the player (their position at the table). Drives the
+     * avatar color, cycled every 8 seats. `null` renders a neutral avatar.
+     */
+    seat?: number | null
+    size?: 'xs' | 'sm' | 'md' | 'lg'
+    /** Show the dealer token ("D") on the avatar. */
+    dealer?: boolean
   }>(),
-  { status: null, active: false, size: 'md' },
+  { seat: null, size: 'md', dealer: false },
 )
 
+/** Number of distinct seat colors defined in main.css (`.seat-0` ... `.seat-7`). */
+const SEAT_COLORS = 8
+
 /**
- * First two letters of the pseudo, uppercased. Falls back to '?' on
- * empty pseudos so the avatar always renders something readable.
+ * One letter is enough next to the full pseudo: the color does the rest.
+ * A purely numeric seed (the seat number shown while a pseudo is still
+ * empty on the setup screen) is kept whole so "12" does not become "1".
  */
-const initials = computed(() => {
+const initial = computed(() => {
   const trimmed = props.pseudo.trim()
   if (trimmed.length === 0) return '?'
-  return trimmed.slice(0, 2).toUpperCase()
+  if (/^\d+$/.test(trimmed)) return trimmed.slice(0, 2)
+  const first = Array.from(trimmed)[0] ?? '?'
+  return first.toLocaleUpperCase('fr-FR')
 })
+
+const seatClass = computed(() =>
+  props.seat === null
+    ? 'seat-none'
+    : `seat-${((props.seat % SEAT_COLORS) + SEAT_COLORS) % SEAT_COLORS}`,
+)
 
 const sizeClass = computed(() => {
   switch (props.size) {
+    case 'xs':
+      return 'size-[22px] text-[11px]'
     case 'sm':
-      return 'size-9 text-xs'
+      return 'size-8 text-sm'
     case 'lg':
-      return 'size-14 text-base'
+      return 'size-10 text-base md:size-12 md:text-lg'
     case 'md':
     default:
-      return 'size-11 text-sm'
-  }
-})
-
-/**
- * Visual treatment by status. The active prop wins over status:
- * a player can be "active and not yet started", and we want the
- * cyan ring to dominate.
- */
-const stateClass = computed(() => {
-  if (props.active) return 'ring-2 ring-status-active'
-  switch (props.status) {
-    case 'busted':
-      return 'opacity-50 ring-1 ring-status-busted/40'
-    case 'frozen':
-      return 'opacity-70 ring-1 ring-status-frozen/40'
-    case 'stayed':
-      return 'ring-1 ring-surface-border'
-    case 'flip7':
-      return 'ring-2 ring-status-flip7'
-    default:
-      return 'ring-1 ring-surface-border'
+      return 'size-9 text-[15px] lg:size-10 lg:text-base'
   }
 })
 </script>
 
 <template>
-  <div
-    :class="[sizeClass, stateClass]"
-    class="flex shrink-0 items-center justify-center rounded-full bg-surface-raised font-mono font-medium tracking-wider text-text-primary select-none"
+  <span
+    :class="[sizeClass, seatClass]"
+    class="relative inline-flex shrink-0 items-center justify-center rounded-full bg-(--seat-bg) font-bold text-(--seat-fg) select-none"
     aria-hidden="true"
   >
-    {{ initials }}
-  </div>
+    {{ initial }}
+    <span
+      v-if="dealer"
+      class="absolute -right-1 -bottom-1 flex size-[18px] items-center justify-center rounded-full border-2 border-surface-raised bg-text-primary text-[9px] leading-none font-bold text-surface-raised"
+      title="Donneur"
+      data-testid="dealer-token"
+      >D</span
+    >
+  </span>
 </template>

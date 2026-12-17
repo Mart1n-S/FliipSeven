@@ -1,8 +1,9 @@
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { isSecondChanceCard } from '@/domain/entities/Card'
 import { getValidActionTargets } from '@/domain/rules/actions/targets'
 import { calculateRoundScore } from '@/domain/rules/score'
 import { useGameStore } from '@/presentation/stores/gameStore'
+import { snapshotHand, type PlayerHandSnapshot } from '@/presentation/stores/history'
 
 export interface TargetChoice {
   readonly index: number
@@ -11,6 +12,12 @@ export interface TargetChoice {
    *  the origin can pick informed (eg. force a Trois à la suite on the
    *  leading player). */
   readonly roundScore: number
+  /** Game total before this round, the other half of the decision. */
+  readonly total: number
+  /** The target's cards on the table, since the modal hides the board. */
+  readonly hand: PlayerHandSnapshot
+  /** The player who drew the card (targeting oneself is allowed). */
+  readonly isOrigin: boolean
 }
 
 /**
@@ -37,9 +44,12 @@ const AUTO_RESOLVE_DELAY_MS = 900
  *    (either origin's empty slot, or the only eligible other player).
  *
  * Auto-resolutions are deferred by {@link AUTO_RESOLVE_DELAY_MS} so
- * the `action-drawn` banner stays visible long enough.
+ * the `action-drawn` banner stays visible long enough, and wait while
+ * `hold` is true (a full-screen animation is playing): resolving under it
+ * would replace it with the next one before it could be read, eg. an
+ * elimination followed by the Seconde Chance the player had set aside.
  */
-export function useActionResolution() {
+export function useActionResolution(hold: Readonly<Ref<boolean>> = ref(false)) {
   const store = useGameStore()
 
   const choices = computed<readonly TargetChoice[]>(() => {
@@ -50,10 +60,17 @@ export function useActionResolution() {
     const round = game.round
     return getValidActionTargets(pending.card, round.playerStates, pending.originIndex)
       .map((index) => {
-        const pseudo = game.players[index]?.pseudo
+        const player = game.players[index]
         const state = round.playerStates[index]
-        if (pseudo === undefined || state === undefined) return null
-        return { index, pseudo, roundScore: calculateRoundScore(state).total }
+        if (player === undefined || state === undefined) return null
+        return {
+          index,
+          pseudo: player.pseudo,
+          roundScore: calculateRoundScore(state).total,
+          total: player.totalScore,
+          hand: snapshotHand(state),
+          isOrigin: index === pending.originIndex,
+        }
       })
       .filter((c): c is TargetChoice => c !== null)
   })
@@ -84,13 +101,13 @@ export function useActionResolution() {
 
   // Auto-resolve when no real choice exists. The watch on the pending
   // card id (not the whole object) makes sure we run exactly once per
-  // distinct pending action.
+  // distinct pending action, and once more when a hold is released.
   watch(
-    () => store.pendingAction?.card.id ?? null,
+    () => [store.pendingAction?.card.id ?? null, hold.value] as const,
     () => {
       cancelAutoResolve()
       const pending = store.pendingAction
-      if (pending === null) return
+      if (pending === null || hold.value) return
 
       const targets = choices.value
       if (targets.length >= 2) return // user choice required, leave it open

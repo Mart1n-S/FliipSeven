@@ -12,7 +12,7 @@ const label = computed(() => (isDark.value ? 'Passer en thème clair' : 'Passer 
 <template>
   <button
     type="button"
-    class="rounded-lg p-2 text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
+    class="flex size-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
     :aria-label="label"
     :title="label"
     @click="toggleTheme"

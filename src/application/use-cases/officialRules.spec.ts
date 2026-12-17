@@ -606,6 +606,82 @@ describe('Règles officielles Flip 7', () => {
       expect(game.round?.playerStates[1]?.secondChance).toEqual(secondChance(1))
     })
 
+    it('une Seconde Chance déjà devant le joueur le protège : la distribution continue', () => {
+      let game = resolveAction(
+        draw(
+          table(
+            [{}, { numbers: [5], secondChance: true }, {}],
+            [three(), n(5, 1), n(1), n(2), n(9)],
+          ),
+        ),
+        1,
+      )
+      game = draw(game) // 5 : doublon annulé par la Seconde Chance
+
+      expect(statusOf(game, 1)).toBe('active')
+      expect(game.round?.playerStates[1]?.secondChance).toBeNull()
+      // Le doublon compte parmi les 3 cartes : il en reste 2.
+      expect(game.forcedDraws).toEqual({ targetIndex: 1, remaining: 2 })
+
+      game = draw(draw(game))
+      expect(rowOf(game, 1)).toEqual([5, 1, 2])
+      expect(game.forcedDraws).toBeNull()
+      expect(game.deck).toEqual([n(9)])
+    })
+
+    it('plusieurs cartes Spéciales révélées sont toutes appliquées après, dans l’ordre', () => {
+      let game = resolveAction(
+        draw(table([{}, {}, {}], [three(), stop(1), secondChance(1), n(4), n(9)])),
+        1,
+      )
+      game = draw(draw(draw(game))) // Stop, Seconde Chance (mises de côté), puis 4
+
+      expect(rowOf(game, 1)).toEqual([4])
+      expect(game.forcedDraws).toBeNull()
+      expect(game.pendingAction).toEqual({ card: stop(1), originIndex: 1 })
+
+      game = resolveAction(game, 0) // le Stop d’abord
+      expect(statusOf(game, 0)).toBe('frozen')
+      expect(game.pendingAction).toEqual({ card: secondChance(1), originIndex: 1 })
+
+      game = resolveAction(game, 1) // puis la Seconde Chance
+      expect(game.round?.playerStates[1]?.secondChance).toEqual(secondChance(1))
+      expect(game.deck).toEqual([n(9)])
+    })
+
+    it('éliminé sans autre joueur encore dans la manche : la carte mise de côté est défaussée', () => {
+      const start = table(
+        [{ status: 'stayed', numbers: [3] }, { numbers: [5] }],
+        [three(), stop(1), n(5, 1), n(9)],
+        { active: 1 },
+      )
+      let game = draw(start)
+      expect(targetsOfPending(game)).toEqual([1]) // seul : il se cible lui-même
+      game = resolveAction(game, 1)
+      game = draw(draw(game)) // Stop mis de côté, puis 5 : il saute
+
+      expect(statusOf(game, 1)).toBe('busted')
+      game = settle(game)
+      expect(game.phase).toBe('between-rounds')
+      expect(game.discard).toContainEqual(stop(1))
+      expect(totals(game)).toEqual([3, 0])
+    })
+
+    it('Flip 7 pendant la distribution : la manche s’arrête et la carte mise de côté est défaussée', () => {
+      let game = resolveAction(
+        draw(table([{}, { numbers: [1, 2, 3, 4, 5, 6] }], [three(), stop(1), n(7), n(9)])),
+        1,
+      )
+      game = draw(draw(game)) // Stop mis de côté, puis 7 : Flip 7
+
+      expect(statusOf(game, 1)).toBe('flip7')
+      game = settle(game)
+      expect(game.phase).toBe('between-rounds')
+      expect(game.discard).toContainEqual(stop(1))
+      expect(totals(game)).toEqual([0, 28 + 15])
+      expect(game.deck).toEqual([n(9)])
+    })
+
     it('un Trois à la suite révélé pendant un Trois à la suite est appliqué après, en chaîne', () => {
       let game = resolveAction(
         draw(table([{}, {}, {}], [three(0), three(1), n(1), n(2), n(3), n(4), n(6)])),

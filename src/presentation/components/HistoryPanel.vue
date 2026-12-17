@@ -81,7 +81,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
   bust: 'text-status-busted-text',
   flip7: 'text-status-flip7-text',
   frozen: 'text-status-frozen-text',
-  'sc-save': 'text-accent-success-text',
+  'sc-save': 'text-accent-second-text',
   stay: 'text-status-active-text',
   'action-resolved': 'text-status-flip7-text',
   'round-end': 'text-accent-info-text',
@@ -93,7 +93,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
 
 <template>
   <div
-    class="fixed inset-0 z-30 flex items-stretch justify-end bg-slate-950/70 backdrop-blur-sm"
+    class="fixed inset-0 z-30 flex items-stretch justify-end bg-[#0a0818]/70 backdrop-blur-sm"
     role="dialog"
     aria-modal="true"
     aria-label="Historique de la partie"
@@ -104,17 +104,16 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
     >
       <header class="flex items-center justify-between border-b border-surface-border px-4 py-3">
         <div>
-          <p class="text-[10px] font-semibold tracking-wider text-text-tertiary uppercase">
-            Journal
-          </p>
-          <h2 class="text-base font-semibold text-text-primary">Historique</h2>
-          <p class="mt-0.5 font-mono text-xs text-text-tertiary tabular-nums">
+          <h2 class="font-display text-[28px] leading-none font-black text-text-primary">
+            Historique
+          </h2>
+          <p class="mt-1 text-[13px] text-text-tertiary tabular-nums">
             {{ entries.length }} évènement{{ entries.length > 1 ? 's' : '' }}
           </p>
         </div>
         <button
           type="button"
-          class="rounded-lg p-2 text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
+          class="flex size-10 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-raised hover:text-text-primary"
           aria-label="Fermer le journal"
           @click="$emit('close')"
         >
@@ -149,7 +148,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
             <p class="text-sm font-medium" :class="KIND_COLOR[entry.kind]">
               {{ describe(entry) }}
             </p>
-            <time class="font-mono text-xs whitespace-nowrap text-text-tertiary">
+            <time class="text-xs whitespace-nowrap text-text-tertiary tabular-nums">
               {{ formatTime(entry.timestamp) }}
             </time>
           </div>
@@ -158,10 +157,10 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
             v-if="entry.kind === 'deal' || entry.kind === 'draw'"
             class="mt-1.5 flex items-center gap-2"
           >
-            <CardView :card="entry.card" size="sm" />
+            <CardView :card="entry.card" size="xs" />
           </div>
           <div v-else-if="entry.kind === 'action-resolved'" class="mt-1.5 flex items-center gap-2">
-            <CardView :card="entry.card" size="sm" />
+            <CardView :card="entry.card" size="xs" />
           </div>
 
           <!-- Snapshot of the player's full row when they bust / stay /
@@ -173,9 +172,9 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
               entry.kind === 'flip7' ||
               entry.kind === 'frozen'
             "
-            class="mt-2 rounded-lg bg-surface-raised p-2 ring-1 ring-surface-border"
+            class="mt-2 rounded-xl bg-surface-raised p-2 ring-1 ring-surface-border"
           >
-            <p class="mb-1.5 text-[10px] font-semibold tracking-wide text-text-tertiary uppercase">
+            <p class="mb-1.5 text-xs font-semibold text-text-tertiary">
               Jeu de {{ entry.playerPseudo }}
             </p>
             <div
@@ -193,26 +192,39 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
                 v-for="card in entry.hand.numberCards"
                 :key="card.id"
                 :card="card"
-                size="sm"
+                size="xs"
               />
               <CardView
                 v-for="card in entry.hand.modifiers"
                 :key="card.id"
                 :card="card"
-                size="sm"
+                size="xs"
               />
-              <CardView v-if="entry.hand.secondChance" :card="entry.hand.secondChance" size="sm" />
+              <CardView v-if="entry.hand.secondChance" :card="entry.hand.secondChance" size="xs" />
             </div>
           </div>
 
+          <!-- Score before the round + points of the round = new total, so the
+               sum reads without scrolling back to the previous round. -->
           <div
             v-else-if="entry.kind === 'round-end'"
-            class="mt-1.5 grid grid-cols-1 gap-0.5 font-mono text-xs text-text-secondary"
+            class="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-4 gap-y-1 text-[13px] tabular-nums"
+            data-testid="round-end-scores"
           >
-            <span v-for="s in entry.scores" :key="s.pseudo" class="flex justify-between gap-3">
-              <span>{{ s.pseudo }}</span>
-              <span class="tabular-nums">+{{ s.delta }} → {{ s.total }}</span>
-            </span>
+            <span class="text-[11px] text-text-tertiary">Joueur</span>
+            <span class="text-right text-[11px] text-text-tertiary">Avant</span>
+            <span class="text-right text-[11px] text-text-tertiary">Manche</span>
+            <span class="text-right text-[11px] text-text-tertiary">Total</span>
+            <template v-for="s in entry.scores" :key="s.pseudo">
+              <span class="truncate text-text-secondary">{{ s.pseudo }}</span>
+              <span class="text-right text-text-secondary">{{ s.total - s.delta }}</span>
+              <span
+                class="text-right font-semibold"
+                :class="s.delta > 0 ? 'text-status-active-text' : 'text-text-tertiary'"
+                >+{{ s.delta }}</span
+              >
+              <span class="text-right font-bold text-text-primary">{{ s.total }}</span>
+            </template>
           </div>
         </li>
       </ol>

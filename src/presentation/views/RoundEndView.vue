@@ -20,6 +20,8 @@ defineEmits<{
 
 interface PlayerLine {
   pseudo: string
+  /** Seat index of the player: drives the avatar color. */
+  seat: number
   delta: number
   total: number
   gained: boolean
@@ -33,6 +35,7 @@ const lines = computed<PlayerLine[]>(() =>
     const summary = props.roundEnd?.players[index] ?? null
     return {
       pseudo: player.pseudo,
+      seat: index,
       delta,
       total: player.totalScore,
       gained: delta > 0,
@@ -45,6 +48,7 @@ const lines = computed<PlayerLine[]>(() =>
 const sortedLines = computed(() => [...lines.value].sort((a, b) => b.total - a.total))
 
 const nextDealer = computed(() => props.game.players[props.game.dealerIndex] ?? null)
+const nextDealerSeat = computed(() => props.game.dealerIndex)
 
 /**
  * Leaders tied at >= 200: the rules allow a single winner, so one more
@@ -67,11 +71,11 @@ const reasonText = computed<string | null>(() => {
   if (!reason) return null
   switch (reason.kind) {
     case 'flip7':
-      return `${reason.pseudo} a réalisé un Flip 7 - la manche s'arrête aussitôt.`
+      return `${reason.pseudo} a réalisé un Flip 7 : la manche s'arrête aussitôt.`
     case 'bust':
-      return `${reason.pseudo} a tiré un second ${reason.duplicateValue} : éliminé. Plus aucun joueur en jeu, la manche s'arrête.`
+      return `${reason.pseudo} a tiré un deuxième ${reason.duplicateValue} et sort de la manche. Plus personne en jeu : la manche s'arrête.`
     case 'frozen':
-      return `${reason.pseudo} a été arrêté par une carte Stop (il garde ses points). Plus aucun joueur en jeu, la manche s'arrête.`
+      return `${reason.pseudo} a été arrêté par une carte Stop et garde ses points. Plus personne en jeu : la manche s'arrête.`
     case 'deck-empty':
       return "Plus aucune carte à piocher (toutes sont en jeu) : chaque joueur garde ses points et la manche s'arrête."
     case 'all-stopped':
@@ -83,18 +87,23 @@ const reasonText = computed<string | null>(() => {
   }
 })
 
-const reasonAccent = computed(() => {
+/** Tint of the "why the round ended" note, matching the event's color. */
+const reasonTint = computed(() => {
   const kind = props.roundEnd?.reason.kind
-  if (kind === 'flip7') return 'bg-status-flip7'
-  if (kind === 'bust') return 'bg-status-busted'
-  if (kind === 'frozen') return 'bg-status-frozen'
-  return 'bg-accent-info'
+  if (kind === 'flip7') return 'bg-status-flip7/18'
+  if (kind === 'bust') return 'bg-status-busted/12'
+  if (kind === 'frozen') return 'bg-status-frozen/14'
+  return 'bg-accent-info/12'
 })
 
 function deltaLabel(line: PlayerLine): string {
-  if (line.gained) return `+${line.delta} pts ce tour`
-  if (line.status === 'busted') return 'éliminé · 0 pt'
-  return 'aucun point ce tour'
+  if (line.gained) return `+${line.delta} cette manche`
+  return 'aucun point cette manche'
+}
+
+/** Rank shared by equal totals (1, 2, 2, 4), as in the final standings. */
+function rankOf(line: PlayerLine): number {
+  return sortedLines.value.filter((other) => other.total > line.total).length + 1
 }
 
 function isEmptyHand(hand: PlayerLine['hand']): boolean {
@@ -104,96 +113,102 @@ function isEmptyHand(hand: PlayerLine['hand']): boolean {
 </script>
 
 <template>
-  <section class="flex flex-1 flex-col gap-5 px-4 py-6">
-    <header class="rounded-2xl bg-surface-raised p-4 ring-1 ring-surface-border">
-      <p class="text-[10px] font-semibold tracking-widest text-text-tertiary uppercase">
-        Manche
-        <span class="font-mono text-text-secondary tabular-nums">{{ completedRoundNumber }}</span>
-        terminée
-      </p>
-      <h2 class="mt-1 text-2xl font-bold text-text-primary">Place au décompte</h2>
+  <section class="mx-auto flex w-full max-w-[42rem] flex-1 flex-col gap-4 px-4 pt-4 pb-5 lg:pt-8">
+    <header class="flex flex-col gap-3">
+      <div>
+        <p class="text-sm text-text-secondary">
+          Manche <span class="tabular-nums">{{ completedRoundNumber }}</span> terminée
+        </p>
+        <h2 class="font-display text-[40px] leading-none font-black text-text-primary">Décompte</h2>
+      </div>
 
       <!-- Why the round ended: surfaced here so it isn't missed when the
            table churns quickly (eg. the last active player busting). -->
-      <div
+      <p
         v-if="reasonText"
-        class="relative mt-3 overflow-hidden rounded-xl bg-surface-base py-2.5 pr-3 pl-4 ring-1 ring-surface-border"
+        class="rounded-xl px-3 py-2.5 text-sm leading-snug text-text-primary"
+        :class="reasonTint"
       >
-        <span class="absolute top-0 bottom-0 left-0 w-1" :class="reasonAccent" aria-hidden="true" />
-        <p class="text-sm text-text-secondary">{{ reasonText }}</p>
-      </div>
+        {{ reasonText }}
+      </p>
 
-      <div
+      <p
         v-if="tieBreakText"
-        class="relative mt-3 overflow-hidden rounded-xl bg-status-flip7/10 py-2.5 pr-3 pl-4 ring-1 ring-status-flip7/30"
+        class="rounded-xl bg-status-flip7/18 px-3 py-2.5 text-sm leading-snug font-medium text-status-flip7-text"
         data-testid="tie-break-notice"
       >
-        <span class="absolute top-0 bottom-0 left-0 w-1 bg-status-flip7" aria-hidden="true" />
-        <p class="text-sm font-medium text-status-flip7-text">{{ tieBreakText }}</p>
-      </div>
+        {{ tieBreakText }}
+      </p>
 
-      <div v-if="nextDealer" class="mt-3 flex items-center gap-2 text-sm">
-        <span class="text-text-tertiary">Prochain donneur :</span>
-        <span
-          class="inline-flex items-center gap-1.5 rounded-md bg-surface-base py-0.5 pr-2.5 pl-1 ring-1 ring-surface-border"
-        >
-          <Avatar :pseudo="nextDealer.pseudo" size="sm" />
-          <span class="text-xs font-medium text-text-primary">{{ nextDealer.pseudo }}</span>
-        </span>
-      </div>
+      <p v-if="nextDealer" class="flex items-center gap-2 text-sm text-text-secondary">
+        Prochain donneur
+        <Avatar :pseudo="nextDealer.pseudo" :seat="nextDealerSeat" size="xs" />
+        <span class="font-semibold text-text-primary">{{ nextDealer.pseudo }}</span>
+      </p>
     </header>
 
-    <ul class="flex flex-col gap-2">
+    <ol class="flex flex-col gap-2">
       <li
         v-for="line in sortedLines"
         :key="line.pseudo"
-        class="rounded-xl bg-surface-raised px-3 py-2.5 ring-1 ring-surface-border"
+        class="rounded-2xl bg-surface-raised px-3 py-2.5 ring-1 ring-surface-border"
       >
-        <div class="flex items-center gap-3">
-          <Avatar :pseudo="line.pseudo" :status="line.status" size="md" />
+        <div class="flex items-center gap-2.5">
+          <span
+            class="w-4 shrink-0 text-center font-display text-lg font-extrabold text-text-tertiary tabular-nums"
+            >{{ rankOf(line) }}</span
+          >
+          <Avatar :pseudo="line.pseudo" :seat="line.seat" size="sm" />
           <div class="min-w-0 flex-1">
-            <p class="flex items-center gap-2 truncate font-semibold text-text-primary">
-              <span class="truncate">{{ line.pseudo }}</span>
+            <p class="flex items-center gap-1.5">
+              <span class="truncate text-[15px] font-semibold text-text-primary">{{
+                line.pseudo
+              }}</span>
               <StatusBadge v-if="line.status" :status="line.status" />
             </p>
             <p
-              class="font-mono text-xs tabular-nums"
+              class="text-[13px] font-semibold tabular-nums"
               :class="line.gained ? 'text-status-active-text' : 'text-text-tertiary'"
             >
               {{ deltaLabel(line) }}
             </p>
           </div>
-          <div class="shrink-0 text-right">
-            <p class="font-mono text-2xl leading-none font-bold text-text-primary tabular-nums">
-              {{ line.total }}
-            </p>
-            <p class="mt-1 font-mono text-[10px] tracking-wide text-text-tertiary uppercase">
-              pts total
-            </p>
+          <div class="flex shrink-0 flex-col items-end">
+            <span
+              class="font-display text-[30px] leading-none font-extrabold text-text-primary tabular-nums"
+              >{{ line.total }}</span
+            >
+            <span class="text-xs text-text-tertiary">total</span>
           </div>
         </div>
 
         <!-- Final row of cards for this player (no need to open history). -->
         <div
           v-if="line.hand && !isEmptyHand(line.hand)"
-          class="mt-2.5 flex flex-wrap items-center gap-1"
+          class="mt-2 flex flex-wrap items-center gap-1 pl-[66px]"
         >
-          <CardView v-for="card in line.hand.numberCards" :key="card.id" :card="card" size="sm" />
-          <CardView v-for="card in line.hand.modifiers" :key="card.id" :card="card" size="sm" />
-          <CardView v-if="line.hand.secondChance" :card="line.hand.secondChance" size="sm" />
+          <CardView v-for="card in line.hand.numberCards" :key="card.id" :card="card" size="xs" />
+          <CardView v-for="card in line.hand.modifiers" :key="card.id" :card="card" size="xs" />
+          <CardView v-if="line.hand.secondChance" :card="line.hand.secondChance" size="xs" />
         </div>
-        <p v-else-if="line.hand" class="mt-2 text-xs text-text-tertiary italic">
-          Aucune carte ce tour
+        <p v-else-if="line.hand" class="mt-1 pl-[66px] text-[13px] text-text-tertiary">
+          Aucune carte cette manche
         </p>
       </li>
-    </ul>
+    </ol>
 
-    <button
-      type="button"
-      class="mt-auto w-full rounded-xl bg-status-active px-6 py-4 text-lg font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-[0.98]"
-      @click="$emit('next')"
+    <!-- Sticky band: the list scrolls under a fade instead of showing
+         through on both sides of the button. -->
+    <div
+      class="sticky bottom-0 -mx-4 mt-auto flex justify-center bg-linear-to-t from-surface-base from-60% to-transparent px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
-      Manche suivante
-    </button>
+      <button
+        type="button"
+        class="h-13 w-full rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] md:h-14 md:w-auto md:min-w-72 md:px-12 md:text-lg"
+        @click="$emit('next')"
+      >
+        Manche suivante
+      </button>
+    </div>
   </section>
 </template>

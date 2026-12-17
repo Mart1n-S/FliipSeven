@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import rulesPdfUrl from '@/presentation/assets/rules/regles-flip7.pdf?url'
 import ConfirmDialog from '@/presentation/components/ConfirmDialog.vue'
 import HomeBackdrop from '@/presentation/components/HomeBackdrop.vue'
+import HomeFan from '@/presentation/components/HomeFan.vue'
+import HowToPlay from '@/presentation/components/HowToPlay.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import { useGame } from '@/presentation/composables/useGame'
 
@@ -38,53 +41,84 @@ function goToSetup() {
 
 <template>
   <main
-    class="relative flex min-h-full flex-col items-center justify-center gap-10 overflow-hidden p-6"
+    class="relative flex min-h-full flex-col items-center justify-center overflow-hidden px-6 pt-16 pb-10 lg:px-12 lg:py-16"
   >
     <HomeBackdrop />
 
-    <div class="absolute top-4 right-4 z-10">
+    <div
+      class="absolute top-4 right-4 z-10 rounded-xl bg-surface-raised/85 shadow-sm ring-1 ring-surface-border backdrop-blur"
+    >
       <ThemeToggle />
     </div>
 
-    <header class="relative z-10 text-center">
-      <p class="text-[11px] font-semibold tracking-widest text-status-active-text uppercase">
-        Jeu de cartes
-      </p>
-      <h1 class="mt-2 text-7xl font-bold tracking-tight text-text-primary">
-        Flip <span class="text-status-flip7-text">7</span>
-      </h1>
-      <p class="mt-3 text-sm text-text-secondary">
-        Version web · jusqu'à 18 joueurs sur un téléphone
-      </p>
-    </header>
+    <div
+      class="relative z-10 flex w-full max-w-5xl flex-col items-center gap-6 lg:flex-row lg:justify-between lg:gap-12"
+    >
+      <HomeFan class="lg:order-2" />
 
-    <div class="relative z-10 flex w-full max-w-xs flex-col gap-3">
-      <button
-        v-if="canResume"
-        type="button"
-        class="rounded-xl bg-status-active px-6 py-4 text-lg font-semibold text-text-inverse shadow-lg shadow-status-active/20 transition hover:brightness-110 active:scale-[0.98]"
-        @click="resume"
+      <div
+        class="flex w-full max-w-sm flex-col items-center text-center lg:max-w-md lg:items-start lg:text-left"
       >
-        Reprendre la partie
-      </button>
+        <h1
+          class="font-display text-[104px] leading-[0.85] font-black text-text-primary lg:text-[136px] xl:text-[168px]"
+        >
+          Flip 7
+        </h1>
+        <p class="mt-6 text-[15px] text-text-secondary lg:mt-8 lg:text-lg">
+          Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
+        </p>
 
-      <button
-        type="button"
-        class="rounded-xl px-6 py-4 text-lg font-semibold transition active:scale-[0.98]"
-        :class="
-          canResume
-            ? 'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-slate-500'
-            : 'bg-status-active text-text-inverse shadow-lg shadow-status-active/20 hover:brightness-110'
-        "
-        @click="startNew"
-      >
-        Nouvelle partie
-      </button>
+        <div class="mt-8 flex w-full flex-col gap-3 lg:max-w-sm">
+          <button
+            v-if="canResume"
+            type="button"
+            class="h-14 rounded-2xl bg-status-active px-6 text-lg font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] lg:h-16 lg:text-xl"
+            @click="resume"
+          >
+            Reprendre la partie
+          </button>
+
+          <button
+            type="button"
+            class="h-14 rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:h-16 lg:text-xl"
+            :class="
+              canResume
+                ? 'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
+                : 'bg-status-active text-text-inverse shadow-lg shadow-status-active/30 hover:brightness-105'
+            "
+            @click="startNew"
+          >
+            Nouvelle partie
+          </button>
+        </div>
+
+        <p v-if="canResume" class="mt-3 text-[13px] text-text-tertiary">
+          Démarrer une nouvelle partie effacera la partie en cours.
+        </p>
+
+        <a
+          :href="rulesPdfUrl"
+          target="_blank"
+          rel="noopener"
+          class="mt-5 inline-flex items-center gap-2 rounded-lg px-1 text-sm font-semibold text-text-secondary underline-offset-4 transition hover:text-text-primary hover:underline lg:text-base"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            class="size-4"
+            aria-hidden="true"
+          >
+            <path
+              d="M10.75 16.82A7.462 7.462 0 0 1 15 15.5c.71 0 1.396.098 2.046.282A.75.75 0 0 0 18 15.06v-11a.75.75 0 0 0-.546-.721A9.006 9.006 0 0 0 15 3a8.963 8.963 0 0 0-4.25 1.065V16.82ZM9.25 4.065A8.963 8.963 0 0 0 5 3c-.85 0-1.673.118-2.454.339A.75.75 0 0 0 2 4.06v11a.75.75 0 0 0 .954.721A7.506 7.506 0 0 1 5 15.5c1.579 0 3.042.487 4.25 1.32V4.065Z"
+            />
+          </svg>
+          Lire les règles du jeu
+        </a>
+      </div>
     </div>
 
-    <p v-if="canResume" class="relative z-10 max-w-xs text-center text-xs text-text-tertiary">
-      Démarrer une nouvelle partie effacera la partie en cours.
-    </p>
+    <HowToPlay class="relative z-10 mt-10 lg:mt-14" />
 
     <Transition name="dialog">
       <ConfirmDialog

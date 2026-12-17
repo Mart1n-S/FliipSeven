@@ -73,6 +73,34 @@ describe('shuffle (Fisher-Yates)', () => {
     expect(shuffle(input, rngA)).toEqual(shuffle(input, rngB))
   })
 
+  it('picks each swap among the cards not placed yet: n, then n-1, ... down to 2 choices', () => {
+    const asked: number[] = []
+    const recorder: RandomProvider = {
+      nextInt(maxExclusive) {
+        asked.push(maxExclusive)
+        return 0
+      },
+    }
+    shuffle([0, 1, 2, 3, 4], recorder)
+    expect(asked).toEqual([5, 4, 3, 2])
+  })
+
+  it('gives every order exactly once over all possible draws: no order is favoured', () => {
+    // 5 × 4 × 3 × 2 = 120 equally likely draw sequences for 5 cards, and
+    // there are exactly 120 orders of 5 cards. Each sequence giving its own
+    // order means every order has the same chance (1 in 120): with an
+    // unbiased random source, the shuffle is perfectly uniform.
+    const orders = new Set<string>()
+    for (let a = 0; a < 5; a += 1)
+      for (let b = 0; b < 4; b += 1)
+        for (let c = 0; c < 3; c += 1)
+          for (let d = 0; d < 2; d += 1) {
+            const rng = new FixedSequenceRandomProvider([a, b, c, d])
+            orders.add(shuffle(['a', 'b', 'c', 'd', 'e'], rng).join(''))
+          }
+    expect(orders.size).toBe(120)
+  })
+
   it('produces a known permutation when rng always returns 0', () => {
     // With nextInt always 0, each iteration swaps result[i] with result[0],
     // which rotates the array.
