@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, type Ref } from 'vue'
 import type { GameRepository } from '@/application/ports/GameRepository'
-import { drawCard } from '@/application/use-cases/drawCard'
+import { drawCardWithResult } from '@/application/use-cases/drawCard'
 import { endRound } from '@/application/use-cases/endRound'
 import { resolveAction } from '@/application/use-cases/resolveAction'
 import { startGame } from '@/application/use-cases/startGame'
@@ -19,6 +19,7 @@ import type { GameState } from '@/domain/entities/GameState'
 import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import { shouldEndRound } from '@/domain/entities/RoundState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
+import { getLeaders, getWinner, isTieBreakRound } from '@/domain/rules/game'
 import { startRound } from '@/domain/rules/round'
 import { calculateRoundScore } from '@/domain/rules/score'
 import type { CardId } from '@/domain/value-objects/CardId'
@@ -122,7 +123,7 @@ export interface RoundEndPlayer {
   readonly pseudo: string
   readonly status: PlayerStatus
   readonly hand: PlayerHandSnapshot
-  /** Points earned this round (0 when busted / frozen). */
+  /** Points earned this round (0 when busted; a Stop card keeps the points). */
   readonly delta: number
 }
 
@@ -242,11 +243,21 @@ export const useGameStore = defineStore('game', () => {
       timestamp: nowIso(),
     })
 
-    if (next.phase === 'finished') {
-      const winner = next.players.reduce((max, p) => (p.totalScore > max.totalScore ? p : max))
+    const winner = getWinner(next)
+    if (winner !== null) {
       appendHistory({
         kind: 'game-finished',
         winnerPseudo: winner.pseudo,
+        timestamp: nowIso(),
+      })
+    } else if (isTieBreakRound(next)) {
+      // Leaders tied at or above the threshold: the rules require one more
+      // round with every player ("Il ne peut y avoir qu'un seul vainqueur").
+      const leaders = getLeaders(next.players)
+      appendHistory({
+        kind: 'tie-break',
+        pseudos: leaders.map((p) => p.pseudo),
+        score: leaders[0]?.totalScore ?? 0,
         timestamp: nowIso(),
       })
     }
@@ -470,24 +481,23 @@ export const useGameStore = defineStore('game', () => {
 
   function draw(): void {
     const before = requireGame()
-    // Snapshot the top card BEFORE drawing so the UI can highlight it.
-    // Edge case: when the deck is empty a reshuffle happens inside the
-    // use-case and we cannot pre-determine which card will come out; we
-    // accept the highlight being skipped for that single draw.
-    const topCard = before.deck[0] ?? null
+    // The use-case reports the card it actually flipped - reading
+    // `before.deck[0]` would miss it whenever the discard pile gets
+    // reshuffled during the draw (empty deck).
+    const { game: after, drawnCard } = drawCardWithResult({ random: activeDeps.random }, before)
     // Deck AND discard empty: drawCard force-ends the round instead of
     // dealing a card. Surface it explicitly (banner + journal) so it is
     // not a silent "everyone stopped".
-    const deckExhausted = before.deck.length === 0 && before.discard.length === 0
-    const after = drawCard({ random: activeDeps.random }, before)
+    const deckExhausted =
+      drawnCard === null && before.deck.length === 0 && before.discard.length === 0
     game.value = after
-    lastDrawnCardId.value = topCard?.id ?? null
+    lastDrawnCardId.value = drawnCard?.id ?? null
     if (deckExhausted) {
       lastEvent.value = { kind: 'deck-empty' }
       appendHistory({ kind: 'deck-empty', timestamp: nowIso() })
     } else {
-      lastEvent.value = detectEventAfterDraw(before, after, topCard)
-      appendHistory(...buildDrawHistoryEntries(before, after, topCard))
+      lastEvent.value = detectEventAfterDraw(before, after, drawnCard)
+      appendHistory(...buildDrawHistoryEntries(before, after, drawnCard))
     }
     endRoundIfReady()
     persist()

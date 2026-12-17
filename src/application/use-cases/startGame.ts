@@ -20,10 +20,13 @@ export interface StartGameCommand {
  * - Builds the canonical 94-card deck
  * - Shuffles it using the injected `RandomProvider`
  * - Validates the pseudos (2..18 players, non-empty, no duplicates)
+ * - Picks the first dealer at random ("Désignez aléatoirement un joueur
+ *   qui sera le Donneur lors de la première manche")
  * - Transitions through `setup` -> `in-round`
  */
 export function startGame(deps: StartGameDeps, cmd: StartGameCommand): GameState {
   const shuffledDeck = shuffle(createDeck(), deps.random)
   const game = createGame(cmd.pseudos, shuffledDeck)
-  return startRound(game)
+  const dealerIndex = deps.random.nextInt(game.players.length)
+  return startRound({ ...game, dealerIndex })
 }

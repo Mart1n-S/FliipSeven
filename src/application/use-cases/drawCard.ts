@@ -1,5 +1,5 @@
 import { shuffle } from '@/domain/deck/shuffle'
-import { isActionCard, isModifierCard, isNumberCard, type Card } from '@/domain/entities/Card'
+import { isModifierCard, isNumberCard, type Card } from '@/domain/entities/Card'
 import type {
   ForcedDrawsContext,
   GameState,
@@ -31,11 +31,31 @@ interface ForcedProgression {
   readonly newActionQueue: readonly QueuedAction[]
 }
 
+/** Result of {@link drawCardWithResult}: the new state + the card that was drawn. */
+export interface DrawOutcome {
+  readonly game: GameState
+  /**
+   * The card that was flipped, or `null` when no card was drawn (deck
+   * and discard both empty, or a stale Flip Three sequence was closed).
+   * Exposed so callers do not have to guess it from `deck[0]`, which is
+   * wrong whenever the discard pile gets reshuffled during the draw.
+   */
+  readonly drawnCard: Card | null
+}
+
+/**
+ * Apply a single card draw. Same as {@link drawCardWithResult} but only
+ * returns the new state.
+ */
+export function drawCard(deps: DrawCardDeps, game: GameState): GameState {
+  return drawCardWithResult(deps, game).game
+}
+
 /**
  * Apply a single card draw.
  *
  * Target priority:
- *  1. `forcedDraws.targetIndex` (Flip Three sequence in progress)
+ *  1. `forcedDraws.targetIndex` (Trois à la suite sequence in progress)
  *  2. `dealQueue[0]` (initial deal phase at round start)
  *  3. `round.activePlayerIndex` (normal play)
  *
@@ -44,18 +64,17 @@ interface ForcedProgression {
  *               may trigger Second Chance, may reach Flip 7).
  *  - Modifier-> appended to the row.
  *  - Action  -> resolution is deferred:
- *      * during a Flip Three sequence: queued in `actionQueue`.
+ *      * during a Trois à la suite sequence: queued in `actionQueue`
+ *        (it counts among the 3 cards but is applied afterwards).
  *      * otherwise: stored in `pendingAction` for the UI to ask the
  *        origin player to pick a target.
  *
- * Flip Three sequence: per the rule book, the three cards are flipped
- * even if the target busts mid-sequence. After the bust, Number /
- * Modifier cards still join the busted player's row (the player must
- * "accept" all three flipped cards - the row scores 0 anyway and is
- * discarded at end of round), so the player can see exactly what was
- * flipped. Action cards are still queued and resolved afterwards, with
- * the busted target choosing where to send them. The sequence still
- * ends early on Flip 7 (per "le jeu s'arrête").
+ * Trois à la suite (Flip Three) sequence, per the official rules:
+ * "Interrompez la distribution s'il saute ou réalise un Flip 7." The
+ * sequence ends after the 3rd card, or as soon as the target busts or
+ * reaches Flip 7. Special cards revealed during the sequence are then
+ * resolved one by one; if the target busted, they still choose the
+ * target ("ce joueur doit cibler un autre joueur encore dans la manche").
  *
  * Turn rotation: after a **normal-play** draw (i.e. not part of a
  * forced-draws sequence and not part of the initial deal), the active
@@ -70,13 +89,13 @@ interface ForcedProgression {
  * the current dealee's action chain settles.
  *
  * When the deck runs dry the discard pile is reshuffled in place
- * (Fisher-Yates via the injected `RandomProvider`).
+ * (Fisher-Yates via the injected `RandomProvider`); the cards on the
+ * players' rows stay where they are.
  *
  * @throws if the game is not `in-round`, if `pendingAction` is already
- *         set, if the target is not active (outside of an ongoing
- *         forced sequence), or if both deck and discard are empty.
+ *         set, or if the target is not active.
  */
-export function drawCard(deps: DrawCardDeps, game: GameState): GameState {
+export function drawCardWithResult(deps: DrawCardDeps, game: GameState): DrawOutcome {
   if (game.phase !== 'in-round' || game.round === null) {
     throw new Error(`drawCard: game is not in a round (phase=${game.phase}).`)
   }
@@ -85,6 +104,18 @@ export function drawCard(deps: DrawCardDeps, game: GameState): GameState {
   }
 
   const round = game.round
+
+  // Safety net for games saved before the "interrupt on bust" fix: a
+  // Trois à la suite sequence may still be open on a target that already
+  // left the round. Close it (resolving any queued special card) instead
+  // of dealing them more cards.
+  if (game.forcedDraws !== null) {
+    const forcedTarget = round.playerStates[game.forcedDraws.targetIndex]
+    if (forcedTarget !== undefined && forcedTarget.status !== 'active') {
+      return { game: closeForcedSequence(game, round), drawnCard: null }
+    }
+  }
+
   const wasInForcedDraws = game.forcedDraws !== null
   const wasInDealPhase = !wasInForcedDraws && game.dealQueue !== null && game.dealQueue.length > 0
 
@@ -93,11 +124,11 @@ export function drawCard(deps: DrawCardDeps, game: GameState): GameState {
   // rows hoard cards. Rather than crash, force every still-active player
   // to stay - they keep the points already in front of them.
   if (game.deck.length === 0 && game.discard.length === 0) {
-    return forceStayAllActive(game, round)
+    return { game: forceStayAllActive(game, round), drawnCard: null }
   }
 
   const targetIndex = pickTargetIndex(game, round)
-  const targetState = resolveDrawTarget(round, targetIndex, wasInForcedDraws)
+  const targetState = resolveDrawTarget(round, targetIndex)
 
   const { deck: workingDeck, discard: workingDiscard } = ensureDeck(
     game.deck,
@@ -136,20 +167,33 @@ export function drawCard(deps: DrawCardDeps, game: GameState): GameState {
     forcedDraws: progression.newForcedDraws,
   }
 
-  return advanceDealQueueIfIdle(intermediateGame)
+  return { game: advanceDealQueueIfIdle(intermediateGame), drawnCard: card }
 }
 
-function resolveDrawTarget(
-  round: RoundState,
-  targetIndex: number,
-  wasInForcedDraws: boolean,
-): PlayerRoundState {
+/**
+ * Close a Trois à la suite sequence without drawing: promote the next
+ * queued special card (if any) to `pendingAction`, otherwise hand the
+ * turn to an active seat, then let the deal queue progress.
+ */
+function closeForcedSequence(game: GameState, round: RoundState): GameState {
+  const head = game.actionQueue[0]
+  const pendingAction: PendingActionContext | null =
+    head === undefined ? null : { card: head.card, originIndex: head.originIndex }
+  return advanceDealQueueIfIdle({
+    ...game,
+    forcedDraws: null,
+    pendingAction,
+    actionQueue: head === undefined ? game.actionQueue : game.actionQueue.slice(1),
+    round: pendingAction === null ? ensureActiveSeat(round) : round,
+  })
+}
+
+function resolveDrawTarget(round: RoundState, targetIndex: number): PlayerRoundState {
   const targetState = round.playerStates[targetIndex]
   if (targetState === undefined) {
     throw new Error(`drawCard: invalid target index ${targetIndex}.`)
   }
-  const allowBustedDuringForced = wasInForcedDraws && targetState.status === 'busted'
-  if (targetState.status !== 'active' && !allowBustedDuringForced) {
+  if (targetState.status !== 'active') {
     throw new Error(
       `drawCard: target (${targetState.playerId}) is not active (status=${targetState.status}).`,
     )
@@ -194,16 +238,9 @@ function forceStayAllActive(game: GameState, round: RoundState): GameState {
 }
 
 /**
- * Decide what happens to {@link card} given the current target.
- *
- * - Active target: Number / Modifier go through the domain rules,
- *   Action cards are queued (forced sequence) or set as pending.
- * - Busted target during a forced sequence: per the rule book the target
- *   must still "accept" the remaining flipped cards, so Number / Modifier
- *   cards stay on their (busted, 0-scoring) row - this keeps them visible
- *   to the player instead of silently vanishing. They go to the discard
- *   pile at end of round like the rest of the row. Action cards are still
- *   queued for resolution afterwards.
+ * Decide what happens to {@link card} given the (active) target:
+ * Number / Modifier cards go through the domain rules, Action cards are
+ * queued (Trois à la suite in progress) or set as pending.
  */
 function applyCardToTarget(
   card: Card,
@@ -211,12 +248,7 @@ function applyCardToTarget(
   targetIndex: number,
   wasInForcedDraws: boolean,
 ): CardApplication {
-  const targetIsActive = targetState.status === 'active'
-
   if (isNumberCard(card)) {
-    if (!targetIsActive) {
-      return keepOnRow({ ...targetState, numberCards: [...targetState.numberCards, card] })
-    }
     const outcome = drawNumberCard(targetState, card)
     return {
       updatedTargetState: outcome.state,
@@ -227,9 +259,6 @@ function applyCardToTarget(
   }
 
   if (isModifierCard(card)) {
-    if (!targetIsActive) {
-      return keepOnRow({ ...targetState, modifiers: [...targetState.modifiers, card] })
-    }
     const outcome = drawModifier(targetState, card)
     return {
       updatedTargetState: outcome.state,
@@ -240,43 +269,25 @@ function applyCardToTarget(
   }
 
   // Action card: defer resolution.
-  if (isActionCard(card)) {
-    return {
-      updatedTargetState: targetState,
-      discardAdditions: [],
-      queueAddition: wasInForcedDraws ? { card, originIndex: targetIndex } : null,
-      immediatePendingAction: wasInForcedDraws ? null : { card, originIndex: targetIndex },
-    }
-  }
-
   return {
     updatedTargetState: targetState,
     discardAdditions: [],
-    queueAddition: null,
-    immediatePendingAction: null,
-  }
-}
-
-/** A card kept on the target's row (no discard, no queue, no pending). */
-function keepOnRow(updatedTargetState: PlayerRoundState): CardApplication {
-  return {
-    updatedTargetState,
-    discardAdditions: [],
-    queueAddition: null,
-    immediatePendingAction: null,
+    queueAddition: wasInForcedDraws ? { card, originIndex: targetIndex } : null,
+    immediatePendingAction: wasInForcedDraws ? null : { card, originIndex: targetIndex },
   }
 }
 
 /**
  * Update the forced-draws progression after one card has been drawn.
  *
- * The sequence ends when:
+ * The sequence ends when ("Interrompez la distribution s'il saute ou
+ * réalise un Flip 7"):
  *  - `remaining` falls to 0 (three cards have been drawn), or
+ *  - the target busts (the remaining cards stay in the deck), or
  *  - the target reaches Flip 7 (the round is about to end).
  *
- * A bust does **not** end the sequence: per the rules, the three
- * cards keep being flipped (the target picks targets for any queued
- * actions afterwards).
+ * Once over, queued special cards are resolved one at a time, the busted
+ * target (if any) still choosing who they apply to.
  */
 function advanceForcedDraws(
   forced: ForcedDrawsContext | null,
@@ -295,8 +306,8 @@ function advanceForcedDraws(
   }
 
   const newRemaining = forced.remaining - 1
-  const targetReachedFlip7 = application.updatedTargetState.status === 'flip7'
-  const sequenceOver = newRemaining <= 0 || targetReachedFlip7
+  const targetLeftRound = application.updatedTargetState.status !== 'active'
+  const sequenceOver = newRemaining <= 0 || targetLeftRound
 
   if (!sequenceOver) {
     return {

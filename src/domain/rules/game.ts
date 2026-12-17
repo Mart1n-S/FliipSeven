@@ -45,8 +45,10 @@ function validatePseudos(pseudos: readonly string[]): readonly string[] {
 
 /**
  * Build a fresh GameState from a list of pseudos and a (typically
- * shuffled) deck. The first dealer is the first player; the phase
- * starts at `setup` - call {@link startRound} to actually start playing.
+ * shuffled) deck. The dealer defaults to the first seat - the
+ * `startGame` use-case then draws the first dealer at random, as the
+ * rules require. The phase starts at `setup` - call `startRound` to
+ * actually start playing.
  */
 export function createGame(pseudos: readonly string[], deck: readonly Card[]): GameState {
   const cleanedPseudos = validatePseudos(pseudos)
@@ -74,33 +76,50 @@ export function isGameOver(game: GameState): boolean {
   return game.phase === 'finished'
 }
 
+/**
+ * Official end-of-game rule, evaluated at the end of every round:
+ * "si au moins un joueur a atteint ou dépassé 200 points, la partie prend
+ * fin [...]. Il ne peut y avoir qu'un seul vainqueur. En cas d'égalité,
+ * jouez une nouvelle manche pour départager tous les joueurs."
+ *
+ * Returns `true` only when the top total is >= {@link WIN_THRESHOLD}
+ * AND held by a single player. A tie at the top (even above 200) means
+ * the game goes on with a tie-break round involving every player.
+ */
+export function hasSingleWinner(players: readonly Player[]): boolean {
+  const leaders = getLeaders(players)
+  const top = leaders[0]
+  return top !== undefined && top.totalScore >= WIN_THRESHOLD && leaders.length === 1
+}
+
+/**
+ * `true` while the game is still running although at least one player
+ * reached {@link WIN_THRESHOLD}: the leaders are tied, so the current /
+ * next round is a tie-break round ("manche de départage").
+ */
+export function isTieBreakRound(game: GameState): boolean {
+  if (game.phase === 'finished' || game.phase === 'setup') return false
+  return game.players.some((p) => p.totalScore >= WIN_THRESHOLD)
+}
+
+/** Every player sharing the highest total score (empty when no player). */
+export function getLeaders(players: readonly Player[]): readonly Player[] {
+  if (players.length === 0) return []
+  const top = Math.max(...players.map((p) => p.totalScore))
+  return players.filter((p) => p.totalScore === top)
+}
+
 /** Players sorted by total score descending. Ties keep insertion order (stable sort). */
 export function getStandings(game: GameState): readonly Player[] {
   return [...game.players].sort((a, b) => b.totalScore - a.totalScore)
 }
 
 /**
- * Top player when the game is finished. Returns `null` if the game is
- * not yet over. In the unlikely case of a perfect tie the first player
- * in insertion order is returned (callers can read `getStandings` if
- * they need to surface ties).
+ * The winner once the game is finished, `null` while it is still running.
+ * Thanks to the tie-break rule (see {@link hasSingleWinner}) a finished
+ * game always has exactly one player holding the top score.
  */
 export function getWinner(game: GameState): Player | null {
   if (!isGameOver(game)) return null
-  const standings = getStandings(game)
-  return standings[0] ?? null
-}
-
-/**
- * Every player sharing the top total score once the game is finished
- * (more than one when the leaders are tied). Returns an empty array
- * while the game is still running. Used by the end screen to declare
- * co-winners instead of silently picking one.
- */
-export function getWinners(game: GameState): readonly Player[] {
-  if (!isGameOver(game)) return []
-  const standings = getStandings(game)
-  const top = standings[0]
-  if (top === undefined) return []
-  return standings.filter((p) => p.totalScore === top.totalScore)
+  return getStandings(game)[0] ?? null
 }

@@ -11,9 +11,10 @@ defineEmits<{
   dismiss: []
 }>()
 
+/** Official French card names (internal `freeze` = the "Stop" card). */
 const ACTION_LABEL = {
-  freeze: 'Gel',
-  'flip-three': 'Trois à la Suite',
+  freeze: 'Stop',
+  'flip-three': 'Trois à la suite',
   'second-chance': 'Seconde Chance',
 } as const
 
@@ -38,7 +39,7 @@ const style = computed<BannerStyle>(() => {
       return {
         tag: 'Éliminé',
         headline: `${e.playerPseudo} est éliminé`,
-        sub: `Doublon de ${e.duplicateCard.value} - toutes ses cartes sont défaussées`,
+        sub: `Doublon de ${e.duplicateCard.value} - il saute et ne marque aucun point`,
         accent: 'bg-status-busted',
         tagClasses: 'text-status-busted-text',
       }
@@ -52,9 +53,9 @@ const style = computed<BannerStyle>(() => {
       }
     case 'frozen':
       return {
-        tag: 'Gel',
-        headline: `${e.playerPseudo} gelé`,
-        sub: 'Ses points du tour sont perdus',
+        tag: 'Stop',
+        headline: `${e.playerPseudo} est arrêté`,
+        sub: 'Il sort de la manche et garde ses points',
         accent: 'bg-status-frozen',
         tagClasses: 'text-status-frozen-text',
       }
@@ -69,7 +70,7 @@ const style = computed<BannerStyle>(() => {
     case 'action-drawn':
       return {
         tag: 'Carte action',
-        headline: `${e.playerPseudo} pioche un ${ACTION_LABEL[e.card.action]}`,
+        headline: `${e.playerPseudo} pioche la carte ${ACTION_LABEL[e.card.action]}`,
         sub: 'En attente de résolution',
         accent: 'bg-status-flip7',
         tagClasses: 'text-status-flip7-text',

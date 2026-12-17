@@ -1,0 +1,80 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import type { GameState } from '@/domain/entities/GameState'
+import { createGame } from '@/domain/rules/game'
+import { createCardId } from '@/domain/value-objects/CardId'
+import type { RoundEndSummary } from '@/presentation/stores/gameStore'
+import GameEndView from '@/presentation/views/GameEndView.vue'
+import RoundEndView from '@/presentation/views/RoundEndView.vue'
+
+function withTotals(phase: GameState['phase'], totals: readonly number[]): GameState {
+  const base = createGame(['Alice', 'Bob', 'Chloé'].slice(0, totals.length), [])
+  return {
+    ...base,
+    phase,
+    roundNumber: 4,
+    players: base.players.map((p, i) => ({ ...p, totalScore: totals[i] ?? 0 })),
+  }
+}
+
+const emptyHand = { numberCards: [], modifiers: [], secondChance: null }
+
+describe('RoundEndView', () => {
+  it('announces a tie-break round when the leaders are tied at 200 or more', () => {
+    const wrapper = mount(RoundEndView, {
+      props: {
+        game: withTotals('between-rounds', [205, 205, 120]),
+        roundScores: null,
+        roundEnd: null,
+      },
+    })
+
+    const notice = wrapper.get('[data-testid="tie-break-notice"]')
+    expect(notice.text()).toContain('Égalité en tête à 205 pts')
+    expect(notice.text()).toContain('Alice, Bob')
+    expect(notice.text()).toContain('départage')
+  })
+
+  it('shows no tie-break notice in a regular round', () => {
+    const wrapper = mount(RoundEndView, {
+      props: { game: withTotals('between-rounds', [150, 150]), roundScores: null, roundEnd: null },
+    })
+    expect(wrapper.find('[data-testid="tie-break-notice"]').exists()).toBe(false)
+  })
+
+  it('credits the points of a player stopped by a Stop card', () => {
+    const roundEnd: RoundEndSummary = {
+      reason: { kind: 'frozen', pseudo: 'Bob' },
+      players: [
+        { pseudo: 'Alice', status: 'stayed', hand: emptyHand, delta: 0 },
+        {
+          pseudo: 'Bob',
+          status: 'frozen',
+          hand: {
+            numberCards: [{ id: createCardId('number-10-0'), kind: 'number', value: 10 }],
+            modifiers: [],
+            secondChance: null,
+          },
+          delta: 10,
+        },
+      ],
+    }
+    const wrapper = mount(RoundEndView, {
+      props: { game: withTotals('between-rounds', [0, 10]), roundScores: [0, 10], roundEnd },
+    })
+
+    expect(wrapper.text()).toContain('+10 pts ce tour')
+    expect(wrapper.text()).toContain('Arrêté')
+    expect(wrapper.text()).toContain('garde ses points')
+    expect(wrapper.text()).not.toMatch(/gelé/i)
+  })
+})
+
+describe('GameEndView', () => {
+  it('declares a single winner', () => {
+    const wrapper = mount(GameEndView, { props: { game: withTotals('finished', [190, 215, 205]) } })
+
+    expect(wrapper.get('h2').text()).toBe('Bob gagne')
+    expect(wrapper.text()).not.toContain('ex æquo')
+  })
+})

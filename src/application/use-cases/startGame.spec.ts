@@ -8,6 +8,16 @@ class ZeroRandom implements RandomProvider {
   }
 }
 
+class FixedRandom implements RandomProvider {
+  private readonly value: number
+  constructor(value = 0) {
+    this.value = value
+  }
+  nextInt(maxExclusive: number): number {
+    return this.value % maxExclusive
+  }
+}
+
 describe('startGame use case', () => {
   it('returns a game in `in-round` with a fresh round set up', () => {
     const game = startGame({ random: new ZeroRandom() }, { pseudos: ['Alice', 'Bob'] })
@@ -33,10 +43,21 @@ describe('startGame use case', () => {
     )
   })
 
-  it('places the first turn at the seat left of the dealer (seat 1 by default)', () => {
+  it('places the first turn at the seat left of the dealer', () => {
     const game = startGame({ random: new ZeroRandom() }, { pseudos: ['Alice', 'Bob', 'Charlie'] })
 
-    // Dealer defaults to index 0 -> first player to act is index 1.
+    // ZeroRandom draws seat 0 as dealer -> first player to act is seat 1.
+    expect(game.dealerIndex).toBe(0)
     expect(game.round?.activePlayerIndex).toBe(1)
+  })
+
+  it('draws the first dealer at random ("Désignez aléatoirement un joueur")', () => {
+    const pseudos = ['Alice', 'Bob', 'Charlie']
+    for (const seat of [0, 1, 2]) {
+      const game = startGame({ random: new FixedRandom(seat) }, { pseudos })
+      expect(game.dealerIndex).toBe(seat)
+      expect(game.round?.activePlayerIndex).toBe((seat + 1) % pseudos.length)
+      expect(game.dealQueue?.at(-1)).toBe(seat) // the dealer is dealt to last
+    }
   })
 })

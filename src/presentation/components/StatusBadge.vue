@@ -29,8 +29,9 @@ const styleByStatus: Record<PlayerStatus, BadgeStyle | null> = {
     label: 'Éliminé',
     classes: 'bg-status-busted/15 text-status-busted-text ring-1 ring-status-busted/30',
   },
+  // Stopped by a Stop action card (keeps the points, like `stayed`).
   frozen: {
-    label: 'Gel',
+    label: 'Arrêté',
     classes: 'bg-status-frozen/15 text-status-frozen-text ring-1 ring-status-frozen/30',
   },
   flip7: {

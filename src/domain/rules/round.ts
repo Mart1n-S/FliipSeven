@@ -2,7 +2,7 @@ import type { Card } from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
 import { createPlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import type { RoundState } from '@/domain/entities/RoundState'
-import { WIN_THRESHOLD } from '@/domain/rules/game'
+import { hasSingleWinner } from '@/domain/rules/game'
 import { calculateRoundScore } from '@/domain/rules/score'
 import type { GamePhase } from '@/domain/value-objects/GamePhase'
 
@@ -47,8 +47,11 @@ export function startRound(game: GameState): GameState {
  * - Moves every card laid in front of every player (numbers, modifiers
  *   and any leftover Second Chance) to the discard pile.
  * - Rotates the dealer to the next seat (unless the game just ended).
- * - Sets phase to `between-rounds`, or `finished` if at least one
- *   player has now reached {@link WIN_THRESHOLD} (= 200).
+ * - Sets phase to `finished` when at least one player reached
+ *   the win threshold (200 points) AND a single player holds the top
+ *   score. Otherwise `between-rounds` - including when the leaders are
+ *   tied at or above 200: the rules then require a tie-break round with
+ *   every player ("Il ne peut y avoir qu'un seul vainqueur").
  *
  * Pre-condition: the game must be in `in-round`.
  */
@@ -82,11 +85,9 @@ export function endRound(game: GameState): GameState {
 
   const newDiscard: Card[] = [...game.discard, ...collected]
 
-  const someoneWon = updatedPlayers.some((p) => p.totalScore >= WIN_THRESHOLD)
-  const newPhase: GamePhase = someoneWon ? 'finished' : 'between-rounds'
-  const newDealerIndex = someoneWon
-    ? game.dealerIndex
-    : (game.dealerIndex + 1) % game.players.length
+  const gameWon = hasSingleWinner(updatedPlayers)
+  const newPhase: GamePhase = gameWon ? 'finished' : 'between-rounds'
+  const newDealerIndex = gameWon ? game.dealerIndex : (game.dealerIndex + 1) % game.players.length
 
   return {
     ...game,

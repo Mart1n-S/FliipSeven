@@ -2,14 +2,19 @@
 import type { Player } from '@/domain/entities/Player'
 import Avatar from '@/presentation/components/Avatar.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
-import rulesPdfUrl from '@/presentation/assets/rules/Rules-FliipSeven.pdf?url'
+import rulesPdfUrl from '@/presentation/assets/rules/regles-flip7.pdf?url'
 
-defineProps<{
-  roundNumber: number
-  dealer: Player | null
-  deckSize: number
-  discardSize: number
-}>()
+withDefaults(
+  defineProps<{
+    roundNumber: number
+    dealer: Player | null
+    deckSize: number
+    discardSize: number
+    /** Leaders tied at >= 200: the current round is a tie-break round. */
+    tieBreak?: boolean
+  }>(),
+  { tieBreak: false },
+)
 
 defineEmits<{
   quit: []
@@ -31,6 +36,14 @@ defineEmits<{
           <span class="font-mono text-text-primary tabular-nums">{{
             roundNumber.toString().padStart(2, '0')
           }}</span>
+        </span>
+
+        <span
+          v-if="tieBreak"
+          class="inline-flex shrink-0 items-center rounded-md bg-status-flip7/15 px-2 py-1 text-[10px] font-semibold tracking-wider text-status-flip7-text uppercase ring-1 ring-status-flip7/30"
+          title="Égalité en tête : manche de départage"
+        >
+          Départage
         </span>
 
         <div v-if="dealer" class="flex min-w-0 items-center gap-1.5">

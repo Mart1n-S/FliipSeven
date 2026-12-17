@@ -11,11 +11,25 @@ import { nextActivePlayerIndex, type RoundState } from '@/domain/entities/RoundS
  * {@link shouldEndRound} and call the `endRound` use case.
  *
  * Pre-condition: the game must be `in-round` with an active round
- * whose current seat is `active`.
+ * whose current seat is `active`, and nothing may be in progress:
+ *  - no Trois à la suite sequence: its target must receive the 3 cards
+ *    (and `activePlayerIndex` may not even point at that target, so a
+ *    "stop" here would wrongly stop another player);
+ *  - no special card waiting for its target;
+ *  - no initial deal in progress (every player first receives a card).
  */
 export function stayPlayer(game: GameState): GameState {
   if (game.phase !== 'in-round' || game.round === null) {
     throw new Error(`stayPlayer: game is not in a round (phase=${game.phase}).`)
+  }
+  if (game.forcedDraws !== null) {
+    throw new Error('stayPlayer: a Trois à la suite sequence is in progress.')
+  }
+  if (game.pendingAction !== null) {
+    throw new Error('stayPlayer: a pending action must be resolved first.')
+  }
+  if (game.dealQueue !== null && game.dealQueue.length > 0) {
+    throw new Error('stayPlayer: the initial deal is still in progress.')
   }
 
   const round = game.round

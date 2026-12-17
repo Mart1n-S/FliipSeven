@@ -85,11 +85,19 @@ interface PlayOptions {
   readonly maxSteps?: number
   /** Stop at a round boundary once this many rounds have been played. */
   readonly stopAfterRounds?: number
+  /** Called after every transition (the round is already settled). */
+  readonly onStep?: (game: GameState) => void
+  /** Called with the state right before a round is scored, and right after. */
+  readonly onRoundEnd?: (before: GameState, after: GameState) => void
 }
 
 /** End the round if the domain says it is over - mirrors the store. */
-function settle(game: GameState): GameState {
-  if (game.round !== null && shouldEndRound(game.round)) return endRound(game)
+function settle(game: GameState, options: PlayOptions = {}): GameState {
+  if (game.round !== null && shouldEndRound(game.round)) {
+    const ended = endRound(game)
+    options.onRoundEnd?.(game, ended)
+    return ended
+  }
   return game
 }
 
@@ -115,7 +123,13 @@ function playGame(
   const maxSteps = options.maxSteps ?? 1_000_000
   const stopAfterRounds = options.stopAfterRounds ?? Number.POSITIVE_INFINITY
 
-  let game = settle(startGame({ random: rng }, { pseudos }))
+  const step = (next: GameState): GameState => {
+    const settled = settle(next, options)
+    options.onStep?.(settled)
+    return settled
+  }
+
+  let game = step(startGame({ random: rng }, { pseudos }))
   let steps = 0
   let minAvailable = DECK_SIZE
 
@@ -136,16 +150,16 @@ function playGame(
     }
 
     if (game.pendingAction !== null) {
-      game = settle(resolveAction(game, pickTarget(game, rng)))
+      game = step(resolveAction(game, pickTarget(game, rng)))
     } else if (
       game.forcedDraws !== null ||
       (game.dealQueue !== null && game.dealQueue.length > 0)
     ) {
-      game = settle(drawCard({ random: rng }, game))
+      game = step(drawCard({ random: rng }, game))
     } else if (game.round !== null) {
       const active = game.round.playerStates[game.round.activePlayerIndex]
       const decision = active !== undefined ? strategy(active, rng) : 'stay'
-      game = settle(decision === 'draw' ? drawCard({ random: rng }, game) : stayPlayer(game))
+      game = step(decision === 'draw' ? drawCard({ random: rng }, game) : stayPlayer(game))
     }
 
     steps += 1
@@ -240,5 +254,108 @@ describe('full game simulation: card conservation by player count', () => {
     const result = playGame(pseudos, new SeededRandom(count * 17 + 1), drawUntil(4))
 
     expect(result.finished).toBe(true)
+  })
+})
+
+// ---------- official rules hold in every random game ----------
+
+/**
+ * Independent oracle for the round score, written from the rule book
+ * rather than reusing `calculateRoundScore`:
+ * numbers summed, doubled by x2, then Bonus added, then +15 for Flip 7;
+ * 0 for a player who busted ("sauté").
+ */
+function expectedRoundScore(state: PlayerRoundState): number {
+  if (state.status === 'busted') return 0
+  const numbers = state.numberCards.reduce((sum, c) => sum + c.value, 0)
+  const doubled = state.modifiers.some((m) => m.modifier === 'fois-2') ? numbers * 2 : numbers
+  const bonus = state.modifiers.reduce(
+    (sum, m) => sum + (m.modifier === 'fois-2' ? 0 : Number(m.modifier.replace('plus-', ''))),
+    0,
+  )
+  return doubled + bonus + (state.status === 'flip7' ? 15 : 0)
+}
+
+/** Rules that must hold after every single transition. */
+function assertTableInvariants(game: GameState): void {
+  if (game.round === null) return
+  const states = game.round.playerStates
+
+  // A Trois à la suite is interrupted on a bust or a Flip 7: an open
+  // sequence always targets a player still in the round.
+  if (game.forcedDraws !== null) {
+    expect(states[game.forcedDraws.targetIndex]?.status).toBe('active')
+  }
+
+  for (const state of states) {
+    const values = state.numberCards.map((c) => c.value)
+    const unique = new Set(values)
+    if (state.status === 'busted') {
+      // Exactly one duplicate, and it is the card that made them bust
+      // (nothing is dealt after the bust).
+      expect(unique.size).toBe(values.length - 1)
+      expect(values.slice(0, -1)).toContain(values.at(-1))
+      // A Second Chance would have saved them.
+      expect(state.secondChance).toBeNull()
+    } else {
+      expect(unique.size).toBe(values.length)
+    }
+    // 7 different numbers is a Flip 7, and only a Flip 7.
+    if (state.status === 'flip7') expect(values).toHaveLength(7)
+    else expect(unique.size).toBeLessThan(7)
+  }
+
+  // A pending Stop / Trois à la suite always has someone to target.
+  const pending = game.pendingAction
+  if (pending !== null && pending.card.action !== 'second-chance') {
+    expect(getValidActionTargets(pending.card, states, pending.originIndex).length).toBeGreaterThan(
+      0,
+    )
+  }
+}
+
+/** Rules that must hold when a round is scored. */
+function assertRoundScoring(before: GameState, after: GameState): void {
+  const states = before.round!.playerStates
+  before.players.forEach((player, i) => {
+    const gained = after.players[i]!.totalScore - player.totalScore
+    expect(gained).toBe(expectedRoundScore(states[i]!))
+  })
+
+  if (after.phase === 'finished') {
+    // A single winner, at or above 200.
+    const top = Math.max(...after.players.map((p) => p.totalScore))
+    expect(top).toBeGreaterThanOrEqual(200)
+    expect(after.players.filter((p) => p.totalScore === top)).toHaveLength(1)
+    expect(after.dealerIndex).toBe(before.dealerIndex)
+  } else {
+    // The deck passes to the left: new dealer.
+    expect(after.dealerIndex).toBe((before.dealerIndex + 1) % before.players.length)
+  }
+}
+
+/** Stop with probability 1/4 once at least one card is on the row. */
+const cautious: Strategy = (state, rng) =>
+  state.numberCards.length > 0 && rng.nextInt(4) === 0 ? 'stay' : 'draw'
+
+describe('full game simulation: official rules invariants', () => {
+  it.each([2, 3, 4, 6, 10])('holds every rule across random games with %i players', (count) => {
+    const pseudos = Array.from({ length: count }, (_, i) => `P${i + 1}`)
+    let roundsChecked = 0
+
+    for (let seed = 1; seed <= 12; seed += 1) {
+      for (const strategy of [cautious, drawUntil(3), drawUntil(5)]) {
+        const result = playGame(pseudos, new SeededRandom(seed * 7919 + count), strategy, {
+          onStep: assertTableInvariants,
+          onRoundEnd: (before, after) => {
+            assertRoundScoring(before, after)
+            roundsChecked += 1
+          },
+        })
+        expect(result.finished).toBe(true)
+      }
+    }
+
+    expect(roundsChecked).toBeGreaterThan(36)
   })
 })

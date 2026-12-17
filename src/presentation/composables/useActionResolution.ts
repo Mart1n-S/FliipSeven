@@ -8,7 +8,8 @@ export interface TargetChoice {
   readonly index: number
   readonly pseudo: string
   /** Provisional round score of the target, surfaced in the modal so
-   *  the origin can pick informed (eg. gel the leading player). */
+   *  the origin can pick informed (eg. force a Trois à la suite on the
+   *  leading player). */
   readonly roundScore: number
 }
 
