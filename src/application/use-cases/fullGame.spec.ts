@@ -338,24 +338,34 @@ function assertRoundScoring(before: GameState, after: GameState): void {
 const cautious: Strategy = (state, rng) =>
   state.numberCards.length > 0 && rng.nextInt(4) === 0 ? 'stay' : 'draw'
 
+/**
+ * Each case plays 36 complete games with invariant checks on every step: the
+ * 10-player case takes several seconds on a CI runner, hence the larger timeout.
+ */
+const SIMULATION_TIMEOUT_MS = 30_000
+
 describe('full game simulation: official rules invariants', () => {
-  it.each([2, 3, 4, 6, 10])('holds every rule across random games with %i players', (count) => {
-    const pseudos = Array.from({ length: count }, (_, i) => `P${i + 1}`)
-    let roundsChecked = 0
+  it.each([2, 3, 4, 6, 10])(
+    'holds every rule across random games with %i players',
+    (count) => {
+      const pseudos = Array.from({ length: count }, (_, i) => `P${i + 1}`)
+      let roundsChecked = 0
 
-    for (let seed = 1; seed <= 12; seed += 1) {
-      for (const strategy of [cautious, drawUntil(3), drawUntil(5)]) {
-        const result = playGame(pseudos, new SeededRandom(seed * 7919 + count), strategy, {
-          onStep: assertTableInvariants,
-          onRoundEnd: (before, after) => {
-            assertRoundScoring(before, after)
-            roundsChecked += 1
-          },
-        })
-        expect(result.finished).toBe(true)
+      for (let seed = 1; seed <= 12; seed += 1) {
+        for (const strategy of [cautious, drawUntil(3), drawUntil(5)]) {
+          const result = playGame(pseudos, new SeededRandom(seed * 7919 + count), strategy, {
+            onStep: assertTableInvariants,
+            onRoundEnd: (before, after) => {
+              assertRoundScoring(before, after)
+              roundsChecked += 1
+            },
+          })
+          expect(result.finished).toBe(true)
+        }
       }
-    }
 
-    expect(roundsChecked).toBeGreaterThan(36)
-  })
+      expect(roundsChecked).toBeGreaterThan(36)
+    },
+    SIMULATION_TIMEOUT_MS,
+  )
 })
