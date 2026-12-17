@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import type { GameState } from '@/domain/entities/GameState'
 import type { Player } from '@/domain/entities/Player'
-import { getStandings, getWinners, WIN_THRESHOLD } from '@/domain/rules/game'
+import { getStandings, getWinner, WIN_THRESHOLD } from '@/domain/rules/game'
 import Avatar from '@/presentation/components/Avatar.vue'
 
 const props = defineProps<{
@@ -14,23 +14,17 @@ defineEmits<{
 }>()
 
 const standings = computed(() => getStandings(props.game))
-const winners = computed(() => getWinners(props.game))
-const isTie = computed(() => winners.value.length > 1)
+// The rules allow a single winner only: a tie at the top triggers a
+// tie-break round, so a finished game always has exactly one leader.
+const winner = computed(() => getWinner(props.game))
 const topScore = computed(() => standings.value[0]?.totalScore ?? 0)
-
-/** "Alice", "Alice & Bob", or "Alice, Bob & Charlie". */
-const winnersLabel = computed(() => {
-  const names = winners.value.map((p) => p.pseudo)
-  if (names.length <= 1) return names[0] ?? ''
-  return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`
-})
 
 const roundsPlayed = computed(() => props.game.roundNumber)
 
 /**
  * Competition rank (0-based): players with the same score share a rank,
- * and the next rank skips accordingly (1224). This makes tied leaders all
- * show as "1er" and tints them all as winners.
+ * and the next rank skips accordingly (1224). Only lower places can be
+ * shared - the winner is always alone at the top.
  */
 function competitionRank(player: Player): number {
   return standings.value.filter((p) => p.totalScore > player.totalScore).length
@@ -66,11 +60,11 @@ function rankLabel(rank: number): string {
   <section class="flex flex-1 flex-col gap-5 px-4 py-6">
     <header class="text-center">
       <p class="text-[10px] font-semibold tracking-widest text-status-flip7-text uppercase">
-        {{ isTie ? 'Égalité en tête' : 'Partie terminée' }}
+        Partie terminée
       </p>
-      <h2 v-if="winnersLabel" class="mt-2 text-4xl font-bold tracking-tight text-text-primary">
-        <span class="text-status-flip7-text">{{ winnersLabel }}</span>
-        {{ isTie ? 'ex æquo' : 'gagne' }}
+      <h2 v-if="winner" class="mt-2 text-4xl font-bold tracking-tight text-text-primary">
+        <span class="text-status-flip7-text">{{ winner.pseudo }}</span>
+        gagne
       </h2>
       <p class="mt-3 font-mono text-xs text-text-tertiary tabular-nums">
         {{ topScore }} pts · {{ roundsPlayed }} {{ roundsPlayed > 1 ? 'manches' : 'manche' }} ·

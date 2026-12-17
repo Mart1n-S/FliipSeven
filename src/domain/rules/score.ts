@@ -12,7 +12,7 @@ export interface ScoreBreakdown {
   readonly additiveBonuses: number
   /** Either 0 or 15 depending on whether the player reached Flip 7. */
   readonly flip7Bonus: number
-  /** Final score for the round (0 if busted or frozen). */
+  /** Final score for the round (0 only if busted). */
   readonly total: number
 }
 
@@ -21,17 +21,19 @@ export interface ScoreBreakdown {
  *
  * Order, per the rules:
  *   1. Sum all number cards.
- *   2. Apply x2 (only on the number sum, never on additive modifiers).
+ *   2. Apply x2 (only on the number sum, never on additive modifiers
+ *      nor on the Flip 7 bonus).
  *   3. Add every additive modifier (+2 .. +10).
  *   4. Add 15 if the player reached Flip 7.
  *
- * Busted and frozen players always score 0, regardless of the cards in
- * front of them. Active and stayed players are scored normally; the
- * function therefore doubles as a "what would I score if I stayed?"
- * preview during play.
+ * Only busted players score 0 ("Les joueurs qui n'ont pas sauté
+ * calculent leur score"). Players stopped by a Stop card (`frozen`)
+ * keep their points, exactly like players who chose to stop. Active
+ * players are scored normally too, so the function doubles as a
+ * "what would I score if I stopped now?" preview during play.
  */
 export function calculateRoundScore(state: PlayerRoundState): ScoreBreakdown {
-  if (state.status === 'busted' || state.status === 'frozen') {
+  if (state.status === 'busted') {
     return {
       numberSum: 0,
       multipliedSum: 0,

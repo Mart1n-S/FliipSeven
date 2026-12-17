@@ -141,14 +141,26 @@ describe('calculateRoundScore', () => {
     expect(calculateRoundScore(state).total).toBe(0)
   })
 
-  it('returns 0 for a frozen player even with cards on the row', () => {
+  it('keeps the points of a player stopped by a Stop card (official rules)', () => {
+    // "Il ajoutera ses points à son total en fin de manche."
     const state = makeState({
       numberCards: [makeNumber(12), makeNumber(11)],
       modifiers: [makeModifier('plus-10')],
       status: 'frozen',
     })
 
-    expect(calculateRoundScore(state).total).toBe(0)
+    expect(calculateRoundScore(state).total).toBe(12 + 11 + 10)
+  })
+
+  it('scores a Stop-card player exactly like a player who chose to stop', () => {
+    const cards = {
+      numberCards: [makeNumber(3), makeNumber(9)],
+      modifiers: [makeModifier('fois-2'), makeModifier('plus-4')],
+    }
+
+    expect(calculateRoundScore(makeState({ ...cards, status: 'frozen' }))).toEqual(
+      calculateRoundScore(makeState({ ...cards, status: 'stayed' })),
+    )
   })
 
   it('scores an active player as a preview (no Flip 7 bonus while still drawing)', () => {
@@ -165,7 +177,7 @@ describe('calculateRoundScore', () => {
     expect(calculateRoundScore(makeState()).total).toBe(0)
   })
 
-  it.each<PlayerStatus>(['active', 'stayed', 'flip7'])(
+  it.each<PlayerStatus>(['active', 'stayed', 'frozen', 'flip7'])(
     'returns a non-zero score for status %s when cards are present',
     (status) => {
       const state = makeState({

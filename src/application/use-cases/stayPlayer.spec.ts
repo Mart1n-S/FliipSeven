@@ -3,6 +3,7 @@ import { stayPlayer } from '@/application/use-cases/stayPlayer'
 import type { GameState } from '@/domain/entities/GameState'
 import { createPlayerRoundState, type PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import { createGame } from '@/domain/rules/game'
+import { createCardId } from '@/domain/value-objects/CardId'
 import type { GamePhase } from '@/domain/value-objects/GamePhase'
 import { createPlayerId } from '@/domain/value-objects/PlayerId'
 import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
@@ -75,6 +76,37 @@ describe('stayPlayer use case', () => {
     stayPlayer(game)
 
     expect(game).toEqual(snapshot)
+  })
+
+  it('refuses to stop during a Trois à la suite (the target must take the 3 cards)', () => {
+    // The active seat (P2) is not the forced target (P3): stopping here
+    // used to stop P2 by mistake.
+    const game: GameState = {
+      ...inProgressGame(['active', 'active', 'active'], 1),
+      forcedDraws: { targetIndex: 2, remaining: 2 },
+    }
+    expect(() => stayPlayer(game)).toThrow(/Trois à la suite/)
+  })
+
+  it('refuses to stop while a special card waits for its target', () => {
+    const game: GameState = {
+      ...inProgressGame(['active', 'active'], 0),
+      pendingAction: {
+        card: { id: createCardId('action-freeze-0'), kind: 'action', action: 'freeze' },
+        originIndex: 0,
+      },
+    }
+    expect(() => stayPlayer(game)).toThrow(/pending action/)
+  })
+
+  it('refuses to stop during the initial deal', () => {
+    const game: GameState = { ...inProgressGame(['active', 'active'], 0), dealQueue: [0, 1] }
+    expect(() => stayPlayer(game)).toThrow(/initial deal/)
+  })
+
+  it('allows stopping once the deal is over (empty or null deal queue)', () => {
+    const game: GameState = { ...inProgressGame(['active', 'active'], 0), dealQueue: [] }
+    expect(stayPlayer(game).round?.playerStates[0]?.status).toBe<PlayerStatus>('stayed')
   })
 
   it.each<GamePhase>(['setup', 'between-rounds', 'finished'])(

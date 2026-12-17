@@ -23,12 +23,15 @@ import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
  * Integration tests for the action-card rules, driven through the real
  * use-case pipeline (drawCard -> resolveAction -> endRound) with a fully
  * deterministic deck. Unlike the per-rule unit specs, these verify the
- * orchestration end to end and mirror the exact wording of the rule book:
+ * orchestration end to end and mirror the exact wording of the official
+ * French rule book (regles-flip7.pdf):
  *
- *  - GEL / FREEZE: the target loses all points for the round and is out.
- *  - TROIS / FLIP THREE: 3 forced draws; an action revealed during the
- *    sequence counts toward the 3 and is resolved *after*; even a busted
- *    target chooses where revealed actions go; Flip 7 stops the sequence.
+ *  - STOP (internal `freeze`): the target leaves the round at once but
+ *    KEEPS the points on their row.
+ *  - TROIS A LA SUITE (internal `flip-three`): 3 forced draws,
+ *    interrupted as soon as the target busts or makes a Flip 7; a special
+ *    card revealed during the sequence counts toward the 3 and is
+ *    resolved *after*; a busted target still chooses where it goes.
  *  - SECONDE CHANCE: kept by its drawer; protects from one duplicate;
  *    redirected when the holder draws a second one; discarded when there
  *    is no valid recipient; all are discarded at the end of a round.
@@ -90,11 +93,11 @@ function inProgressGame(
   }
 }
 
-// ---------- GEL / FREEZE ----------
+// ---------- STOP (internal: freeze) ----------
 
-describe('rules: Freeze', () => {
-  it('zeroes the round score of a target that had points, and ends them for the round', () => {
-    // P2 has a strong row; P1 draws a Freeze and chills P2.
+describe('rules: Stop card', () => {
+  it('takes the target out of the round but lets them KEEP their points', () => {
+    // P2 has a strong row; P1 draws a Stop card and stops P2.
     const freeze = makeFreeze()
     const game = inProgressGame(['active', 'active'], [freeze], {
       playerStateOverrides: [{}, { numberCards: [makeNumber(10), makeNumber(9)] }],
@@ -105,12 +108,12 @@ describe('rules: Freeze', () => {
 
     const afterFreeze = resolveAction(afterDraw, 1)
     expect(afterFreeze.round?.playerStates[1]?.status).toBe<PlayerStatus>('frozen')
-    // The frozen player scores 0 for the round despite the 19 on the row.
-    expect(calculateRoundScore(afterFreeze.round!.playerStates[1]!).total).toBe(0)
+    // "Il ajoutera ses points à son total en fin de manche."
+    expect(calculateRoundScore(afterFreeze.round!.playerStates[1]!).total).toBe(19)
     expect(afterFreeze.discard).toContain(freeze)
 
     const ended = endRound(afterFreeze)
-    expect(ended.players[1]?.totalScore).toBe(0)
+    expect(ended.players[1]?.totalScore).toBe(19)
   })
 })
 
@@ -165,42 +168,56 @@ describe('rules: Flip Three', () => {
     expect(g.pendingAction).toEqual({ card: revealedFreeze, originIndex: 1 })
   })
 
-  it('lets a busted target still choose who receives a revealed action', () => {
+  it('interrupts the sequence on a bust, leaving the remaining cards in the deck', () => {
     // P2 (forced target) already holds a 5 and busts on the first forced
-    // draw (another 5). A Freeze is then revealed: per the rules the
-    // busted player still picks an active target for it.
+    // draw: "Interrompez la distribution s'il saute".
+    const flip = makeFlipThree()
+    const game = inProgressGame(
+      ['active', 'active', 'active'],
+      [flip, makeNumber(5, 1), makeFreeze(1), makeNumber(9)],
+      { playerStateOverrides: [{}, { numberCards: [makeNumber(5, 0)] }, {}] },
+    )
+
+    let g = drawCard(deps, game)
+    g = resolveAction(g, 1)
+    g = drawCard(deps, g) // bust P2 -> sequence over
+
+    expect(g.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
+    expect(g.forcedDraws).toBeNull()
+    expect(g.pendingAction).toBeNull()
+    expect(g.deck.map((c) => c.id)).toEqual([makeFreeze(1).id, makeNumber(9).id])
+    // Turn order resumes with the player after the one who drew the card.
+    expect(g.round?.activePlayerIndex).toBe(1 + 1)
+  })
+
+  it('lets a busted target still choose who receives a special card revealed before the bust', () => {
+    // P2 reveals a Stop card first (queued), then busts on a 5. Per the
+    // rules the busted player must target another player still in the round.
     const flip = makeFlipThree()
     const revealedFreeze = makeFreeze(1)
     const game = inProgressGame(
       ['active', 'active', 'active'],
-      [
-        flip,
-        makeNumber(5, 1), // busts P2
-        revealedFreeze, // revealed while busted -> still queued by P2
-        makeNumber(9),
-      ],
-      {
-        playerStateOverrides: [{}, { numberCards: [makeNumber(5, 0)] }, {}],
-      },
+      [flip, revealedFreeze, makeNumber(5, 1), makeNumber(9)],
+      { playerStateOverrides: [{}, { numberCards: [makeNumber(5, 0)] }, {}] },
     )
 
     let g = drawCard(deps, game)
     g = resolveAction(g, 1)
 
-    g = drawCard(deps, g) // bust P2, remaining 3 -> 2
-    expect(g.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
-
-    g = drawCard(deps, g) // reveal Freeze on busted target -> queued by P2
+    g = drawCard(deps, g) // reveal Stop -> queued by P2
     expect(g.actionQueue).toEqual([{ card: revealedFreeze, originIndex: 1 }])
 
-    g = drawCard(deps, g) // last forced number -> sequence ends, drain Freeze
+    g = drawCard(deps, g) // bust P2 -> sequence over, Stop promoted
+    expect(g.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
     expect(g.forcedDraws).toBeNull()
-    // The busted target (index 1) owns the choice for the revealed Freeze.
     expect(g.pendingAction).toEqual({ card: revealedFreeze, originIndex: 1 })
+    expect(g.deck).toEqual([makeNumber(9)])
 
-    // P2 (busted) freezes P3.
+    // P2 (busted) stops P3, who keeps their (empty) row.
     const afterFreeze = resolveAction(g, 2)
     expect(afterFreeze.round?.playerStates[2]?.status).toBe<PlayerStatus>('frozen')
+    // The busted player is no longer a valid target.
+    expect(() => resolveAction(g, 1)).toThrow(/must be active/)
   })
 
   it('stops the sequence immediately on Flip 7 even with draws still owed', () => {

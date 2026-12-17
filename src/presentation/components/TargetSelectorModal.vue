@@ -27,14 +27,14 @@ const promptByAction = computed<Prompt>(() => {
     case 'freeze':
       return {
         title: 'Cibler un joueur',
-        subtitle: `${props.originPseudo} doit choisir qui geler`,
-        cardLabel: 'Carte Gel · ses points du tour sont perdus',
+        subtitle: `${props.originPseudo} doit choisir qui arrêter`,
+        cardLabel: 'Carte Stop · le joueur sort de la manche et garde ses points',
       }
     case 'flip-three':
       return {
         title: 'Cibler un joueur',
         subtitle: `${props.originPseudo} doit choisir qui pioche 3 cartes`,
-        cardLabel: 'Carte Trois à la Suite · 3 cartes forcées',
+        cardLabel: 'Carte Trois à la suite · reçoit les 3 prochaines cartes',
       }
     case 'second-chance':
       return {

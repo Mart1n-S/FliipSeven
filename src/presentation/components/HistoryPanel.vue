@@ -26,24 +26,24 @@ function describe(entry: HistoryEntry): string {
       return `Distribution à ${entry.playerPseudo}`
     case 'draw':
       return entry.forced
-        ? `${entry.playerPseudo} pioche (Trois à la Suite)`
+        ? `${entry.playerPseudo} reçoit une carte (Trois à la suite)`
         : `${entry.playerPseudo} pioche`
     case 'bust':
       return `${entry.playerPseudo} éliminé sur un doublon de ${entry.duplicateValue}`
     case 'flip7':
       return `${entry.playerPseudo} fait Flip 7 ! (+${entry.roundScore} pts)`
     case 'frozen':
-      return `${entry.playerPseudo} a été gelé`
+      return `${entry.playerPseudo} est arrêté par une carte Stop (garde ses points)`
     case 'sc-save':
       return `Seconde Chance : ${entry.playerPseudo} évite le doublon de ${entry.duplicateValue}`
     case 'stay':
       return `${entry.playerPseudo} s'arrête (${entry.roundScore} pts)`
     case 'action-resolved':
       if (isFreezeCard(entry.card)) {
-        return `Gel posé par ${entry.originPseudo} sur ${entry.targetPseudo ?? '-'}`
+        return `Stop joué par ${entry.originPseudo} sur ${entry.targetPseudo ?? '-'}`
       }
       if (isFlipThreeCard(entry.card)) {
-        return `Trois à la Suite déclenché par ${entry.originPseudo} sur ${entry.targetPseudo ?? '-'}`
+        return `Trois à la suite joué par ${entry.originPseudo} sur ${entry.targetPseudo ?? '-'}`
       }
       if (isSecondChanceCard(entry.card)) {
         if (entry.targetPseudo === null) {
@@ -58,6 +58,8 @@ function describe(entry: HistoryEntry): string {
       return `Fin de la manche ${entry.roundNumber}`
     case 'game-finished':
       return `Partie terminée - vainqueur : ${entry.winnerPseudo}`
+    case 'tie-break':
+      return `Égalité en tête à ${entry.score} pts (${entry.pseudos.join(', ')}) : manche de départage`
     case 'deck-empty':
       return 'Pioche et défausse vides : la manche se termine (chacun garde ses points)'
     default: {
@@ -84,6 +86,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
   'action-resolved': 'text-status-flip7-text',
   'round-end': 'text-accent-info-text',
   'game-finished': 'text-status-flip7-text',
+  'tie-break': 'text-status-flip7-text',
   'deck-empty': 'text-accent-info-text',
 }
 </script>

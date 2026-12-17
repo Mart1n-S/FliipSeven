@@ -246,6 +246,35 @@ describe('endRound', () => {
     expect(game.players[0]?.totalScore).toBeGreaterThanOrEqual(WIN_THRESHOLD)
   })
 
+  it('keeps playing (tie-break round, dealer rotates) when the leaders are tied at the top', () => {
+    // "Il ne peut y avoir qu'un seul vainqueur. En cas d'égalité, jouez
+    // une nouvelle manche pour départager tous les joueurs."
+    const states: PlayerRoundState[] = [
+      {
+        ...createPlayerRoundState(createPlayerId('p1')),
+        numberCards: [makeNumber(10)],
+        status: 'stayed',
+      },
+      {
+        ...createPlayerRoundState(createPlayerId('p2')),
+        numberCards: [makeNumber(5)],
+        status: 'frozen',
+      },
+    ]
+    const base = inProgressGame(states)
+    const seeded: GameState = {
+      ...base,
+      dealerIndex: 0,
+      players: base.players.map((p, i) => ({ ...p, totalScore: i === 0 ? 195 : 200 })),
+    }
+
+    const game = endRound(seeded)
+
+    expect(game.players.map((p) => p.totalScore)).toEqual([205, 205])
+    expect(game.phase).toBe<GamePhase>('between-rounds')
+    expect(game.dealerIndex).toBe(1)
+  })
+
   it('does not rotate the dealer when the game ends', () => {
     const states: PlayerRoundState[] = [
       {

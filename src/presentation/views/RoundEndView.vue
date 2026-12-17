@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { GameState } from '@/domain/entities/GameState'
+import { getLeaders, isTieBreakRound } from '@/domain/rules/game'
 import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
 import Avatar from '@/presentation/components/Avatar.vue'
 import CardView from '@/presentation/components/CardView.vue'
@@ -45,6 +46,17 @@ const sortedLines = computed(() => [...lines.value].sort((a, b) => b.total - a.t
 
 const nextDealer = computed(() => props.game.players[props.game.dealerIndex] ?? null)
 
+/**
+ * Leaders tied at >= 200: the rules allow a single winner, so one more
+ * round is played with every player. Null when there is no tie-break.
+ */
+const tieBreakText = computed<string | null>(() => {
+  if (!isTieBreakRound(props.game)) return null
+  const leaders = getLeaders(props.game.players)
+  const names = leaders.map((p) => p.pseudo).join(', ')
+  return `Égalité en tête à ${leaders[0]?.totalScore ?? 0} pts (${names}) : une manche de départage est jouée par tous les joueurs.`
+})
+
 // Just-completed round: roundNumber is unchanged by endRound, so it still
 // points at the round whose results we're showing.
 const completedRoundNumber = computed(() => props.game.roundNumber)
@@ -59,7 +71,7 @@ const reasonText = computed<string | null>(() => {
     case 'bust':
       return `${reason.pseudo} a tiré un second ${reason.duplicateValue} : éliminé. Plus aucun joueur en jeu, la manche s'arrête.`
     case 'frozen':
-      return `${reason.pseudo} a été gelé. Plus aucun joueur en jeu, la manche s'arrête.`
+      return `${reason.pseudo} a été arrêté par une carte Stop (il garde ses points). Plus aucun joueur en jeu, la manche s'arrête.`
     case 'deck-empty':
       return "Plus aucune carte à piocher (toutes sont en jeu) : chaque joueur garde ses points et la manche s'arrête."
     case 'all-stopped':
@@ -82,7 +94,6 @@ const reasonAccent = computed(() => {
 function deltaLabel(line: PlayerLine): string {
   if (line.gained) return `+${line.delta} pts ce tour`
   if (line.status === 'busted') return 'éliminé · 0 pt'
-  if (line.status === 'frozen') return 'gelé · 0 pt'
   return 'aucun point ce tour'
 }
 
@@ -110,6 +121,15 @@ function isEmptyHand(hand: PlayerLine['hand']): boolean {
       >
         <span class="absolute top-0 bottom-0 left-0 w-1" :class="reasonAccent" aria-hidden="true" />
         <p class="text-sm text-text-secondary">{{ reasonText }}</p>
+      </div>
+
+      <div
+        v-if="tieBreakText"
+        class="relative mt-3 overflow-hidden rounded-xl bg-status-flip7/10 py-2.5 pr-3 pl-4 ring-1 ring-status-flip7/30"
+        data-testid="tie-break-notice"
+      >
+        <span class="absolute top-0 bottom-0 left-0 w-1 bg-status-flip7" aria-hidden="true" />
+        <p class="text-sm font-medium text-status-flip7-text">{{ tieBreakText }}</p>
       </div>
 
       <div v-if="nextDealer" class="mt-3 flex items-center gap-2 text-sm">

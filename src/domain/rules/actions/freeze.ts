@@ -7,13 +7,15 @@ export interface FreezeOutcome {
 }
 
 /**
- * Apply a Freeze card to its target.
+ * Apply a **Stop** card (internal name `freeze`) to its target.
  *
- * Per the rules, the target loses all the points accumulated **for the
- * current round** and is eliminated for the rest of the round. Their
- * cards stay on the row (they are sent to discard at end of round).
+ * Per the official rules: "Il sort immédiatement de la manche [...].
+ * Il ajoutera ses points à son total en fin de manche." The target
+ * leaves the round right away but KEEPS the points on their row - they
+ * are scored exactly like a player who chose to stop. Their cards stay
+ * on the row (they go to the discard pile at the end of the round).
  *
- * The Freeze card itself goes straight to the discard pile.
+ * The Stop card itself goes straight to the discard pile.
  *
  * @throws if the target is not active.
  */

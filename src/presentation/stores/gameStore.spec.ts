@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { GameRepository } from '@/application/ports/GameRepository'
-import type { FreezeCard, NumberCard, SecondChanceCard } from '@/domain/entities/Card'
+import type { Card, FreezeCard, NumberCard, SecondChanceCard } from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import { createCardId } from '@/domain/value-objects/CardId'
@@ -30,6 +30,17 @@ class InMemoryRepository implements GameRepository {
 }
 
 let repository: InMemoryRepository
+
+/**
+ * Skip the automatic initial deal (driven by the UI composable, not by
+ * the store) and jump straight to the play phase, optionally stacking
+ * known cards on top of the deck. Stopping is not allowed while the
+ * initial deal is in progress, hence this helper for "stay" scenarios.
+ */
+function skipDeal(store: ReturnType<typeof useGameStore>, top: readonly Card[] = []): void {
+  const g = store.game!
+  store.game = { ...g, dealQueue: null, deck: [...top, ...g.deck] }
+}
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -75,6 +86,7 @@ describe('gameStore: actions', () => {
   it('stay marks the active player as stayed and advances the turn', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob', 'Charlie'])
+    skipDeal(store)
     const activeBefore = store.game?.round?.activePlayerIndex
     expect(activeBefore).not.toBeUndefined()
 
@@ -87,6 +99,7 @@ describe('gameStore: actions', () => {
   it('auto-ends the round when nobody is active anymore', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
 
     // Two players, both stay -> nobody active -> round ends automatically.
     store.stay()
@@ -129,6 +142,7 @@ describe('gameStore: UI hints (lastDrawnCardId, lastEvent)', () => {
   it('stay clears lastDrawnCardId', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store, [{ id: createCardId('number-3-0'), kind: 'number', value: 3 }])
     store.draw()
     expect(store.lastDrawnCardId).not.toBeNull()
 
@@ -140,6 +154,7 @@ describe('gameStore: UI hints (lastDrawnCardId, lastEvent)', () => {
   it('auto-end of round sets lastEvent to round-ended', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
 
     store.stay()
     store.stay() // both stayed -> round auto-ends
@@ -150,6 +165,7 @@ describe('gameStore: UI hints (lastDrawnCardId, lastEvent)', () => {
   it('dismissEvent clears the last event', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
     store.stay()
     store.stay()
     expect(store.lastEvent).not.toBeNull()
@@ -177,6 +193,7 @@ describe('gameStore: UI hints (lastDrawnCardId, lastEvent)', () => {
   it('lastRoundScores snapshots per-player round totals when a round ends', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
     store.stay()
     store.stay() // both stayed -> round auto-ends
 
@@ -189,6 +206,7 @@ describe('gameStore: UI hints (lastDrawnCardId, lastEvent)', () => {
   it('startNextRound clears lastRoundScores', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
     store.stay()
     store.stay()
     expect(store.lastRoundScores).not.toBeNull()
@@ -372,6 +390,7 @@ describe('gameStore: round-end summary (lastRoundEnd)', () => {
   it('captures each player row and an "all-stopped" reason when everyone stays', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
     store.stay()
     store.stay()
 
@@ -480,6 +499,7 @@ describe('gameStore: round-end summary (lastRoundEnd)', () => {
   it('startNextRound and reset clear lastRoundEnd', () => {
     const store = useGameStore()
     store.newGame(['Alice', 'Bob'])
+    skipDeal(store)
     store.stay()
     store.stay()
     expect(store.lastRoundEnd).not.toBeNull()
@@ -487,6 +507,7 @@ describe('gameStore: round-end summary (lastRoundEnd)', () => {
     store.startNextRound()
     expect(store.lastRoundEnd).toBeNull()
 
+    skipDeal(store)
     store.stay()
     store.stay()
     expect(store.lastRoundEnd).not.toBeNull()
@@ -518,6 +539,7 @@ describe('gameStore: persistence', () => {
   it('restores the round-end screen hints (scores, hands, reason) after a reload', () => {
     const seed = useGameStore()
     seed.newGame(['Alice', 'Bob'])
+    skipDeal(seed)
     seed.stay()
     seed.stay() // round ends -> hints captured and persisted
 
@@ -532,5 +554,135 @@ describe('gameStore: persistence', () => {
     expect(reloaded.lastRoundScores).toEqual(scores)
     expect(reloaded.lastRoundEnd?.reason).toEqual(reason)
     expect(reloaded.lastRoundEnd?.players).toHaveLength(2)
+  })
+})
+
+// ---------- official rules, as driven by the UI ----------
+
+/**
+ * Put the store in the play phase of round 1 with hand-made rows.
+ * `rows[i]` lists the number cards in front of player i; `totals[i]` is
+ * their score from previous rounds.
+ */
+function seatTable(
+  store: ReturnType<typeof useGameStore>,
+  options: {
+    pseudos: readonly string[]
+    rows?: readonly (readonly NumberCard[])[]
+    totals?: readonly number[]
+    deck?: readonly Card[]
+    discard?: readonly Card[]
+    activePlayerIndex?: number
+  },
+): void {
+  store.newGame(options.pseudos)
+  const g = store.game!
+  store.game = {
+    ...g,
+    dealQueue: null,
+    deck: [...(options.deck ?? [])],
+    discard: [...(options.discard ?? [])],
+    players: g.players.map((p, i) => ({ ...p, totalScore: options.totals?.[i] ?? 0 })),
+    round: {
+      activePlayerIndex: options.activePlayerIndex ?? 0,
+      playerStates: g.round!.playerStates.map((s, i) => ({
+        ...s,
+        numberCards: [...(options.rows?.[i] ?? [])],
+      })),
+    },
+  }
+}
+
+function num(value: NumberCard['value'], copy = 0): NumberCard {
+  return { id: createCardId(`number-${value}-${copy}`), kind: 'number', value }
+}
+
+describe('gameStore: official rules', () => {
+  it('refuses "Stopper" during a Trois à la suite and leaves every player untouched', () => {
+    const store = useGameStore()
+    seatTable(store, { pseudos: ['Alice', 'Bob', 'Chloé'], deck: [num(1)], activePlayerIndex: 1 })
+    // Alice drew a Trois à la suite and targeted Chloé; Bob is the next seat.
+    store.game = { ...store.game!, forcedDraws: { targetIndex: 2, remaining: 3 } }
+
+    expect(() => store.stay()).toThrow(/Trois à la suite/)
+    expect(store.game?.round?.playerStates.map((s) => s.status)).toEqual([
+      'active',
+      'active',
+      'active',
+    ])
+  })
+
+  it('lets a player stopped by a Stop card keep their points', () => {
+    const store = useGameStore()
+    const freeze: FreezeCard = {
+      id: createCardId('action-freeze-0'),
+      kind: 'action',
+      action: 'freeze',
+    }
+    seatTable(store, {
+      pseudos: ['Alice', 'Bob'],
+      rows: [[], [num(10), num(9)]],
+      deck: [freeze],
+    })
+
+    store.draw() // Alice draws the Stop card
+    store.resolve(1) // ...and stops Bob
+    expect(store.lastEvent).toMatchObject({ kind: 'frozen', playerPseudo: 'Bob' })
+
+    store.stay() // Alice stops too: the round ends
+    expect(store.lastRoundScores).toEqual([0, 19])
+    expect(store.lastRoundEnd?.players[1]).toMatchObject({ status: 'frozen', delta: 19 })
+    expect(store.game?.players.map((p) => p.totalScore)).toEqual([0, 19])
+  })
+
+  it('reports a bust even when the draw reshuffles the discard pile', () => {
+    const store = useGameStore()
+    seatTable(store, {
+      pseudos: ['Alice', 'Bob'],
+      rows: [[num(5, 0)], []],
+      discard: [num(5, 1)],
+    })
+
+    store.draw()
+
+    expect(store.game?.round?.playerStates[0]?.status).toBe('busted')
+    expect(store.lastDrawnCardId).toBe(num(5, 1).id)
+    expect(store.lastEvent).toMatchObject({ kind: 'bust', duplicateCard: { value: 5 } })
+    expect(store.history.map((h) => h.kind)).toContain('bust')
+  })
+
+  it('journals a tie-break instead of a winner when the leaders are tied at 200', () => {
+    const store = useGameStore()
+    seatTable(store, {
+      pseudos: ['Alice', 'Bob'],
+      rows: [[num(10)], [num(5)]],
+      totals: [190, 195],
+    })
+
+    store.stay()
+    store.stay()
+
+    expect(store.game?.phase).toBe('between-rounds')
+    expect(store.history.at(-1)).toMatchObject({
+      kind: 'tie-break',
+      pseudos: ['Alice', 'Bob'],
+      score: 200,
+    })
+    expect(store.history.some((h) => h.kind === 'game-finished')).toBe(false)
+  })
+
+  it('journals the single winner when the game ends', () => {
+    const store = useGameStore()
+    seatTable(store, {
+      pseudos: ['Alice', 'Bob'],
+      rows: [[num(10)], [num(12)]],
+      totals: [195, 180],
+    })
+
+    store.stay()
+    store.stay()
+
+    expect(store.game?.phase).toBe('finished')
+    expect(store.history.at(-1)).toMatchObject({ kind: 'game-finished', winnerPseudo: 'Alice' })
   })
 })

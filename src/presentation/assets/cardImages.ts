@@ -45,14 +45,14 @@ export function getCardLabel(card: Card): string {
       return `Carte ${card.value}`
     case 'modifier':
       return card.modifier === 'fois-2'
-        ? 'Modificateur ×2'
-        : `Modificateur +${card.modifier.replace('plus-', '')}`
+        ? 'Bonus ×2'
+        : `Bonus +${card.modifier.replace('plus-', '')}`
     case 'action':
       switch (card.action) {
         case 'freeze':
-          return 'Carte Gel'
+          return 'Carte Stop'
         case 'flip-three':
-          return 'Carte Trois à la Suite'
+          return 'Carte Trois à la suite'
         case 'second-chance':
           return 'Carte Seconde Chance'
       }

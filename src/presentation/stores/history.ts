@@ -31,7 +31,7 @@ export function snapshotHand(state: PlayerRoundState): PlayerHandSnapshot {
  * dispute resolution: every transition that changes the visible
  * state of the table is captured here with a UTC ISO timestamp.
  *
- * Status-change entries (bust / stay / flip7 / frozen) carry a
+ * Status-change entries (bust / stay / flip7 / frozen = hit by a Stop card) carry a
  * {@link PlayerHandSnapshot} so the panel can show the player's full
  * row exactly as it was at that moment - useful when the user wants
  * to double-check why a player was eliminated.
@@ -109,6 +109,14 @@ export type HistoryEntry =
   | {
       readonly kind: 'game-finished'
       readonly winnerPseudo: string
+      readonly timestamp: string
+    }
+  | {
+      // Leaders tied at or above the win threshold: one more round is
+      // played with every player to break the tie.
+      readonly kind: 'tie-break'
+      readonly pseudos: readonly string[]
+      readonly score: number
       readonly timestamp: string
     }
   | {

@@ -11,6 +11,7 @@ import ScoreBoard from '@/presentation/components/ScoreBoard.vue'
 import TargetSelectorModal from '@/presentation/components/TargetSelectorModal.vue'
 import { useActionResolution } from '@/presentation/composables/useActionResolution'
 import { useAutoDeal } from '@/presentation/composables/useAutoDeal'
+import { isTieBreakRound } from '@/domain/rules/game'
 import { useGame } from '@/presentation/composables/useGame'
 import { useGameStore } from '@/presentation/stores/gameStore'
 import GameEndView from '@/presentation/views/GameEndView.vue'
@@ -57,6 +58,10 @@ const currentTurnPlayer = computed(
 )
 
 const actionsDisabled = computed(() => pendingAction.value !== null)
+// The Trois à la suite target must receive all 3 cards: no "Stop" then.
+const canStay = computed(() => !isForcedDraw.value)
+// Leaders tied at >= 200: this round (or the next one) breaks the tie.
+const isTieBreak = computed(() => game.value !== null && isTieBreakRound(game.value))
 // During the initial deal phase the dealer distributes automatically -
 // hide the hit/stay buttons until the deal is done.
 const showActionBar = computed(
@@ -97,6 +102,7 @@ function quit() {
       :dealer="dealer"
       :deck-size="game.deck.length"
       :discard-size="game.discard.length"
+      :tie-break="isTieBreak"
       @quit="requestQuit"
       @history="showHistory = true"
     />
@@ -115,7 +121,7 @@ function quit() {
       <span class="font-semibold">{{ forcedDrawTarget.pseudo }}</span> doit piocher encore
       {{ game.forcedDraws.remaining }}
       {{ game.forcedDraws.remaining > 1 ? 'cartes' : 'carte' }}
-      <span class="opacity-70">(Trois à la Suite)</span>.
+      <span class="opacity-70">(Trois à la suite)</span>.
     </div>
 
     <!-- Initial deal phase indicator -->
@@ -159,6 +165,7 @@ function quit() {
       v-if="showActionBar"
       :current-pseudo="currentTurnPlayer!.pseudo"
       :disabled="actionsDisabled"
+      :can-stay="canStay"
       @draw="draw"
       @stay="stay"
     />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawCard } from '@/application/use-cases/drawCard'
+import { drawCard, drawCardWithResult } from '@/application/use-cases/drawCard'
 import type {
   Card,
   FlipThreeCard,
@@ -218,76 +218,43 @@ describe('drawCard: forced draws (Flip Three)', () => {
     expect(next.forcedDraws).toBeNull()
   })
 
-  it('keeps the sequence running when the target busts (rule book)', () => {
-    // Per the rule book, the three cards are flipped even after the
-    // target busts: the drawn card becomes a duplicate, but the
-    // sequence continues so the remaining flips can still surface
-    // actions (Freeze / Flip Three) that the busted target will
-    // redirect.
-    const game = forcedGame(['active', 'active'], [makeNumber(5, 1)], 3, 1, 0, [
+  it('interrupts the sequence as soon as the target busts (official rules)', () => {
+    // "Interrompez la distribution s'il saute ou réalise un Flip 7."
+    // The two cards still owed stay in the deck, untouched.
+    const game = forcedGame(
+      ['active', 'active'],
+      [makeNumber(5, 1), makeNumber(8), makeNumber(9)],
+      3,
+      1,
+      0,
+      [{}, { numberCards: [makeNumber(5, 0)] }],
+    )
+    const next = drawCard(deps, game)
+
+    expect(next.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
+    expect(next.forcedDraws).toBeNull()
+    expect(next.deck).toEqual([makeNumber(8), makeNumber(9)])
+  })
+
+  it('does not deal the remaining cards to the busted row', () => {
+    const game = forcedGame(['active', 'active'], [makeNumber(5, 1), makeNumber(8)], 3, 1, 0, [
       {},
       { numberCards: [makeNumber(5, 0)] },
     ])
     const next = drawCard(deps, game)
 
-    expect(next.forcedDraws).toEqual({ targetIndex: 1, remaining: 2 })
-    expect(next.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
+    // The row only holds the original 5 and the duplicate that busted it.
+    expect(next.round?.playerStates[1]?.numberCards).toEqual([makeNumber(5, 0), makeNumber(5, 1)])
   })
 
-  it('keeps subsequent Number cards on a busted target row (accepted, not discarded)', () => {
-    // remaining = 2 means the target already busted (one bust card was
-    // drawn before this call). The rule says the target must still
-    // "accept" the remaining flipped cards: the number joins the (busted,
-    // 0-scoring) row so it stays visible, and does NOT go to the discard.
-    const number = makeNumber(8)
-    const game: GameState = {
-      ...forcedGame(['active', 'active'], [number], 2, 1, 0, [
-        {},
-        { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
-      ]),
-    }
-    const next = drawCard(deps, game)
-
-    expect(next.round?.playerStates[1]?.numberCards).toHaveLength(3)
-    expect(next.round?.playerStates[1]?.numberCards).toContain(number)
-    expect(next.round?.playerStates[1]?.status).toBe<PlayerStatus>('busted')
-    expect(next.discard).not.toContain(number)
-    expect(next.forcedDraws).toEqual({ targetIndex: 1, remaining: 1 })
-  })
-
-  it('keeps Modifier cards on a busted target row (accepted, not discarded)', () => {
-    const modifier = makeModifier('plus-4')
-    const game: GameState = forcedGame(['active', 'active'], [modifier], 2, 1, 0, [
-      {},
-      { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
-    ])
-    const next = drawCard(deps, game)
-
-    expect(next.round?.playerStates[1]?.modifiers).toEqual([modifier])
-    expect(next.discard).not.toContain(modifier)
-  })
-
-  it('still queues Action cards drawn on a busted target (origin = busted)', () => {
-    const freeze = makeFreeze()
-    const game: GameState = forcedGame(['active', 'active', 'active'], [freeze], 2, 1, 0, [
-      {},
-      { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
-      {},
-    ])
-    const next = drawCard(deps, game)
-
-    // Queued with `originIndex = 1` (P2, the busted target). The
-    // busted player keeps the choice for this Freeze per the rules.
-    expect(next.actionQueue).toEqual([{ card: freeze, originIndex: 1 }])
-    expect(next.pendingAction).toBeNull()
-  })
-
-  it('ends the sequence and drains queued actions once `remaining` reaches 0 on a busted target', () => {
+  it('resolves the special cards revealed before the bust, the busted target choosing', () => {
+    // "[...] ou que le joueur a sauté. Dans ce dernier cas, ce joueur doit
+    // cibler un autre joueur encore dans la manche."
     const freeze = makeFreeze()
     const game: GameState = {
-      ...forcedGame(['active', 'active', 'active'], [makeNumber(9)], 1, 1, 0, [
+      ...forcedGame(['active', 'active', 'active'], [makeNumber(5, 1)], 2, 1, 0, [
         {},
-        { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
+        { numberCards: [makeNumber(5, 0)] },
         {},
       ]),
       actionQueue: [{ card: freeze, originIndex: 1 }],
@@ -299,20 +266,57 @@ describe('drawCard: forced draws (Flip Three)', () => {
     expect(next.actionQueue).toEqual([])
   })
 
-  it('rotates the active seat off a busted target when the sequence ends', () => {
-    // P2 (active = 1) is the forced target, has already busted, and
-    // is the active seat. When `remaining` hits 0, the active seat
-    // must rotate to the next active player (P3) so the UI does not
-    // park on a busted player.
-    const game: GameState = forcedGame(['active', 'active', 'active'], [makeNumber(9)], 1, 1, 1, [
-      {},
-      { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
-      {},
-    ])
+  it('rotates the active seat off a target who busts during the sequence', () => {
+    // P2 (active = 1) is both the forced target and the active seat. On
+    // the bust the active seat must move to the next active player (P3)
+    // so the UI does not park on a busted player.
+    const game: GameState = forcedGame(
+      ['active', 'active', 'active'],
+      [makeNumber(5, 1)],
+      3,
+      1,
+      1,
+      [{}, { numberCards: [makeNumber(5, 0)] }, {}],
+    )
     const next = drawCard(deps, game)
 
     expect(next.forcedDraws).toBeNull()
     expect(next.round?.activePlayerIndex).toBe(2)
+  })
+
+  it('closes a stale sequence on an already-busted target without drawing (old saves)', () => {
+    // Games saved before the fix may hold a sequence still open on a
+    // busted target. It must be closed, not fed with more cards.
+    const freeze = makeFreeze()
+    const game: GameState = {
+      ...forcedGame(['active', 'active', 'active'], [makeNumber(8)], 2, 1, 0, [
+        {},
+        { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
+        {},
+      ]),
+      actionQueue: [{ card: freeze, originIndex: 1 }],
+    }
+    const outcome = drawCardWithResult(deps, game)
+
+    expect(outcome.drawnCard).toBeNull()
+    expect(outcome.game.deck).toEqual([makeNumber(8)])
+    expect(outcome.game.forcedDraws).toBeNull()
+    expect(outcome.game.pendingAction).toEqual({ card: freeze, originIndex: 1 })
+    expect(outcome.game.round?.playerStates[1]?.numberCards).toHaveLength(2)
+  })
+
+  it('hands the turn to an active seat when closing a stale sequence with nothing queued', () => {
+    const game: GameState = forcedGame(['active', 'active', 'active'], [makeNumber(8)], 2, 1, 1, [
+      {},
+      { numberCards: [makeNumber(5, 0), makeNumber(5, 1)], status: 'busted' },
+      {},
+    ])
+    const outcome = drawCardWithResult(deps, game)
+
+    expect(outcome.drawnCard).toBeNull()
+    expect(outcome.game.forcedDraws).toBeNull()
+    expect(outcome.game.pendingAction).toBeNull()
+    expect(outcome.game.round?.activePlayerIndex).toBe(2)
   })
 
   it('queues action cards drawn during the sequence (does not set pendingAction)', () => {

@@ -45,7 +45,7 @@ export function useGame() {
     return g.players[g.dealerIndex] ?? null
   })
 
-  const isForcedDraw = computed(() => game.value?.forcedDraws !== null)
+  const isForcedDraw = computed(() => (game.value?.forcedDraws ?? null) !== null)
 
   const forcedDrawTarget = computed<Player | null>(() => {
     const g = game.value

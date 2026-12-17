@@ -3,9 +3,11 @@ import type { GameState } from '@/domain/entities/GameState'
 import {
   createGame,
   getStandings,
+  getLeaders,
   getWinner,
-  getWinners,
+  hasSingleWinner,
   isGameOver,
+  isTieBreakRound,
   MAX_PLAYERS,
   MIN_PLAYERS,
   WIN_THRESHOLD,
@@ -117,38 +119,64 @@ describe('getWinner', () => {
   })
 })
 
-describe('getWinners', () => {
-  it('returns an empty array while the game is not finished', () => {
-    expect(getWinners(createGame(['Alice', 'Bob'], []))).toEqual([])
+function withScores(phase: GameState['phase'], scores: readonly number[]): GameState {
+  const base = createGame(
+    scores.map((_, i) => `P${i + 1}`),
+    [],
+  )
+  return {
+    ...base,
+    phase,
+    players: base.players.map((p, i) => ({ ...p, totalScore: scores[i] ?? 0 })),
+  }
+}
+
+describe('hasSingleWinner (official end-of-game rule)', () => {
+  it('is false while nobody reached 200', () => {
+    expect(hasSingleWinner(withScores('between-rounds', [199, 150]).players)).toBe(false)
   })
 
-  it('returns the single leader when there is no tie', () => {
-    const base = createGame(['Alice', 'Bob', 'Charlie'], [])
-    const game: GameState = {
-      ...base,
-      phase: 'finished',
-      players: [
-        { ...base.players[0]!, totalScore: 210 },
-        { ...base.players[1]!, totalScore: 150 },
-        { ...base.players[2]!, totalScore: 200 },
-      ],
-    }
-
-    expect(getWinners(game).map((p) => p.pseudo)).toEqual(['Alice'])
+  it('is true when exactly 200 is reached by a single leader ("atteint ou dépassé")', () => {
+    expect(hasSingleWinner(withScores('between-rounds', [200, 150]).players)).toBe(true)
   })
 
-  it('returns every player sharing the top score when the leaders tie', () => {
-    const base = createGame(['Alice', 'Bob', 'Charlie'], [])
-    const game: GameState = {
-      ...base,
-      phase: 'finished',
-      players: [
-        { ...base.players[0]!, totalScore: 205 },
-        { ...base.players[1]!, totalScore: 180 },
-        { ...base.players[2]!, totalScore: 205 },
-      ],
-    }
+  it('is true for the top score even when another player also passed 200', () => {
+    // "Le joueur avec le score le plus élevé est déclaré vainqueur."
+    expect(hasSingleWinner(withScores('between-rounds', [205, 230]).players)).toBe(true)
+  })
 
-    expect(getWinners(game).map((p) => p.pseudo)).toEqual(['Alice', 'Charlie'])
+  it('is false when the leaders are tied at or above 200 ("un seul vainqueur")', () => {
+    expect(hasSingleWinner(withScores('between-rounds', [210, 180, 210]).players)).toBe(false)
+  })
+
+  it('ignores ties below the top score', () => {
+    expect(hasSingleWinner(withScores('between-rounds', [220, 180, 180]).players)).toBe(true)
+  })
+})
+
+describe('getLeaders', () => {
+  it('returns every player sharing the top score', () => {
+    const leaders = getLeaders(withScores('between-rounds', [205, 180, 205]).players)
+    expect(leaders.map((p) => p.pseudo)).toEqual(['P1', 'P3'])
+  })
+
+  it('returns an empty array without players', () => {
+    expect(getLeaders([])).toEqual([])
+  })
+})
+
+describe('isTieBreakRound', () => {
+  it('is true between rounds and during the next round while the leaders are tied >= 200', () => {
+    expect(isTieBreakRound(withScores('between-rounds', [205, 205]))).toBe(true)
+    expect(isTieBreakRound(withScores('in-round', [205, 205]))).toBe(true)
+  })
+
+  it('is false while nobody reached 200', () => {
+    expect(isTieBreakRound(withScores('in-round', [190, 190]))).toBe(false)
+  })
+
+  it('is false once the game is finished or not started', () => {
+    expect(isTieBreakRound(withScores('finished', [230, 205]))).toBe(false)
+    expect(isTieBreakRound(withScores('setup', [0, 0]))).toBe(false)
   })
 })
