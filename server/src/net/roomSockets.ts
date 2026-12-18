@@ -264,6 +264,29 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
       }),
     )
 
+    socket.on('room:quit', (raw, ack) =>
+      handle(raw, ack, parseCredentials, (req) => {
+        const current = seat()
+        if (current !== null && current.memberId !== req.memberId) {
+          return failure('INVALID_REQUEST')
+        }
+        if (!resumeLimiter.tryHit(socket.data.ip)) return failure('RATE_LIMITED')
+        const check = registry.authenticate(req.roomId, req.memberId, req.token)
+        if (!check.ok) return failure(check.error)
+        const phase = check.value.room.phase
+        const result = registry.quit(req.roomId, req.memberId)
+        if (!result.ok) return failure(result.error)
+
+        // The seat is gone: whichever connection held it lets go of it.
+        const holder = socketByMember.get(req.memberId)
+        if (holder !== undefined && holder !== socket) close(holder, 'quit')
+        if (current !== null) unbind(socket)
+        if (result.value.room !== null) broadcast(result.value.room)
+        logger.info('member quit', { phase })
+        return success(null)
+      }),
+    )
+
     socket.on('disconnect', () => {
       const current = seat()
       // A seat taken over by another connection is not a disconnection.

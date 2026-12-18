@@ -62,6 +62,8 @@ function describe(entry: HistoryEntry): string {
       return `Égalité en tête à ${entry.score} pts (${entry.pseudos.join(', ')}) : manche de départage`
     case 'deck-empty':
       return 'Pioche et défausse vides : la manche se termine (chacun garde ses points)'
+    case 'player-left':
+      return `${entry.playerPseudo} quitte la partie`
     default: {
       const _exhaustive: never = entry
       return String(_exhaustive)
@@ -88,6 +90,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
   'game-finished': 'text-status-flip7-text',
   'tie-break': 'text-status-flip7-text',
   'deck-empty': 'text-accent-info-text',
+  'player-left': 'text-text-tertiary',
 }
 </script>
 

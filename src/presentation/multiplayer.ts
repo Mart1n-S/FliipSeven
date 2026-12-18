@@ -34,3 +34,17 @@ export const multiplayerRoutes: RouteRecordRaw[] = [
 export function savedRoom(): SavedRoom | null {
   return browserMultiplayerStorage().loadSavedRoom()
 }
+
+/**
+ * Give the saved seat up for good, from the home screen. Resolves to a
+ * sentence for the player when it could not be done, else to `null`.
+ * The room store is loaded only then, with the Socket.IO client.
+ */
+export async function quitSavedRoom(): Promise<string | null> {
+  const [{ useRoomStore }, { errorMessage }] = await Promise.all([
+    import('@/presentation/stores/roomStore'),
+    import('@/presentation/stores/roomMessages'),
+  ])
+  const reply = await useRoomStore().quit()
+  return reply.ok ? null : errorMessage(reply.error)
+}

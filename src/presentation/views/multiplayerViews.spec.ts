@@ -223,4 +223,75 @@ describe('LobbyView', () => {
     expect(wrapper.find('[data-testid="kick"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  describe('leaving a game', () => {
+    async function inGame() {
+      const opened = await hostWithTom()
+      server.push.state(roomWith([LEA, TOM], { phase: 'playing' }))
+      await flushPromises()
+      await opened.wrapper.get('button[aria-label="Quitter la salle"]').trigger('click')
+      return opened
+    }
+
+    const dialogButton = (wrapper: Awaited<ReturnType<typeof inGame>>['wrapper'], text: string) =>
+      wrapper
+        .findAll('[role="dialog"] button')
+        .find((b) => b.text() === text)
+        ?.trigger('click')
+
+    it('lets the player come back later, keeping their seat', async () => {
+      const { wrapper, router } = await inGame()
+      expect(wrapper.get('[role="dialog"]').text()).toContain('Quitter la partie ?')
+
+      await dialogButton(wrapper, 'Quitter')
+      await flushPromises()
+
+      expect(server.events().at(-1)).toBe('room:leave')
+      expect(storage.loadSeat()).toEqual(seatOf(LEA.id))
+      expect(router.currentRoute.value.name).toBe('home')
+      wrapper.unmount()
+    })
+
+    it('asks once more, then gives the game up for good', async () => {
+      const { wrapper, router } = await inGame()
+
+      await wrapper.get('[data-testid="abandon"]').trigger('click')
+      const dialog = wrapper.get('[role="dialog"]')
+      expect(dialog.text()).toContain('Abandonner la partie ?')
+      expect(dialog.text()).toContain('avec ton score')
+      expect(server.events()).not.toContain('room:quit')
+
+      await dialogButton(wrapper, 'Abandonner')
+      await flushPromises()
+
+      expect(server.sent.at(-1)).toEqual({ event: 'room:quit', payload: seatOf(LEA.id) })
+      expect(storage.loadSeat()).toBeNull()
+      expect(router.currentRoute.value.name).toBe('home')
+      wrapper.unmount()
+    })
+
+    it('stays in the room and says why when the game could not be given up', async () => {
+      const { wrapper, router } = await inGame()
+      server.answer = (event) =>
+        event === 'room:quit' ? { ok: false, error: 'RATE_LIMITED' } : undefined
+
+      await wrapper.get('[data-testid="abandon"]').trigger('click')
+      await dialogButton(wrapper, 'Abandonner')
+      await flushPromises()
+
+      expect(router.currentRoute.value.name).toBe('lobby')
+      expect(wrapper.get('[role="alert"]').text()).toContain('Trop de tentatives')
+      expect(storage.loadSeat()).toEqual(seatOf(LEA.id))
+      wrapper.unmount()
+    })
+
+    it('only offers to leave in the waiting room, where the seat is freed anyway', async () => {
+      const { wrapper } = await hostWithTom()
+      await wrapper.get('button[aria-label="Quitter la salle"]').trigger('click')
+
+      expect(wrapper.get('[role="dialog"]').text()).toContain('Quitter la salle ?')
+      expect(wrapper.find('[data-testid="abandon"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
 })

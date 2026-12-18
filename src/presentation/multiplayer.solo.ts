@@ -10,3 +10,7 @@ export const multiplayerRoutes: RouteRecordRaw[] = []
 export function savedRoom(): SavedRoom | null {
   return null
 }
+
+export async function quitSavedRoom(): Promise<string | null> {
+  return null
+}

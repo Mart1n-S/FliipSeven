@@ -25,17 +25,20 @@ let leaving = false
 const kickTarget = ref<PublicMember | null>(null)
 const changeCode = ref(true)
 const confirmLeave = ref(false)
+const confirmQuit = ref(false)
 
 const shareFeedback = ref<string | null>(null)
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
 
 const inLobby = computed(() => room.value?.phase === 'lobby')
+const playing = computed(() => room.value?.phase === 'playing')
 /** Spelled out, so a screen reader reads the code letter by letter. */
 const codeLabel = computed(() =>
   room.value === null ? '' : `Code de la salle : ${[...room.value.code].join(' ')}`,
 )
 const leaveMessage = computed(() => {
-  if (room.value?.phase === 'playing') return "Tu pourras reprendre ta place depuis l'accueil."
+  if (playing.value)
+    return "Ta place et ton score t'attendent : tu pourras reprendre depuis l'accueil."
   if (isHost.value) return "Le rôle d'hôte passera au joueur suivant."
   return "Tu pourras revenir avec le code tant que la partie n'a pas commencé."
 })
@@ -105,6 +108,19 @@ async function leave(): Promise<void> {
   leaving = true
   await store.leave()
   router.replace({ name: 'home' })
+}
+
+function askQuit(): void {
+  confirmLeave.value = false
+  confirmQuit.value = true
+}
+
+/** Give the seat up for good: the game goes on without this player. */
+async function quit(): Promise<void> {
+  confirmQuit.value = false
+  leaving = true
+  if (await run(() => store.quit())) router.replace({ name: 'home' })
+  else leaving = false
 }
 
 function inviteUrl(code: string): string {
@@ -378,12 +394,38 @@ function showFeedback(message: string): void {
     <Transition name="dialog">
       <ConfirmDialog
         v-if="confirmLeave"
-        title="Quitter la salle ?"
+        :title="playing ? 'Quitter la partie ?' : 'Quitter la salle ?'"
         :message="leaveMessage"
         confirm-label="Quitter"
-        destructive
+        :destructive="!playing"
         @confirm="leave"
         @cancel="confirmLeave = false"
+      >
+        <div v-if="playing" class="mt-4 rounded-xl bg-surface-base p-3 ring-1 ring-surface-border">
+          <p class="text-[13px] text-text-secondary">
+            Tu ne reviendras pas ? Abandonne, pour être libre de jouer ailleurs.
+          </p>
+          <button
+            type="button"
+            class="mt-2 h-10 w-full rounded-xl text-sm font-bold text-status-busted-text ring-1 ring-status-busted/40 transition hover:bg-status-busted/10"
+            data-testid="abandon"
+            @click="askQuit"
+          >
+            Abandonner la partie
+          </button>
+        </div>
+      </ConfirmDialog>
+    </Transition>
+
+    <Transition name="dialog">
+      <ConfirmDialog
+        v-if="confirmQuit"
+        title="Abandonner la partie ?"
+        message="Tu quittes la partie avec ton score, sans pouvoir y revenir. Les autres joueurs continuent sans toi."
+        confirm-label="Abandonner"
+        destructive
+        @confirm="quit"
+        @cancel="confirmQuit = false"
       />
     </Transition>
   </main>

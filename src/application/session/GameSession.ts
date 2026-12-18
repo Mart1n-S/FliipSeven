@@ -23,6 +23,7 @@ import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import { shouldEndRound } from '@/domain/entities/RoundState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import { getLeaders, getWinner, isTieBreakRound } from '@/domain/rules/game'
+import { removePlayer } from '@/domain/rules/leave'
 import { startRound } from '@/domain/rules/round'
 import { calculateRoundScore } from '@/domain/rules/score'
 import type { CardId } from '@/domain/value-objects/CardId'
@@ -295,6 +296,47 @@ export function sessionStartNextRound(deps: Pick<SessionDeps, 'now'>, session: S
     lastRoundEnd: null,
     history: append(session.history, entries),
   }
+}
+
+/**
+ * A player leaves the game for good (online play). The rules for it are
+ * on {@link removePlayer}. Everything indexed by seat follows, and the
+ * round ends if nobody is left in it.
+ */
+export function sessionRemovePlayer(
+  deps: Pick<SessionDeps, 'now'>,
+  session: Session,
+  index: number,
+): Session {
+  const now = deps.now ?? nowIso
+  const before = session.game
+  const game = removePlayer(before, index)
+
+  const entries: HistoryEntry[] = [
+    { kind: 'player-left', playerPseudo: before.players[index]?.pseudo ?? '', timestamp: now() },
+  ]
+  const winner = getWinner(game)
+  if (winner !== null) {
+    entries.push({ kind: 'game-finished', winnerPseudo: winner.pseudo, timestamp: now() })
+  }
+
+  const roundEnd = session.lastRoundEnd
+  return endRoundIfReady(
+    {
+      ...session,
+      game,
+      lastDrawnCardId: null,
+      // Events name players by seat, and the seats just moved.
+      lastEvent: game.phase === 'finished' ? { kind: 'game-finished' } : null,
+      lastRoundScores: session.lastRoundScores?.filter((_, i) => i !== index) ?? null,
+      lastRoundEnd:
+        roundEnd === null
+          ? null
+          : { ...roundEnd, players: roundEnd.players.filter((_, i) => i !== index) },
+      history: append(session.history, entries),
+    },
+    now,
+  )
 }
 
 // ----- internals -----------------------------------------------------

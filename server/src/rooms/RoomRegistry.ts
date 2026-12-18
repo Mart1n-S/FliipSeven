@@ -1,5 +1,10 @@
 import { timingSafeEqual } from 'node:crypto'
-import { createSession, type Session, type SessionDeps } from '@/application/session/GameSession'
+import {
+  createSession,
+  sessionRemovePlayer,
+  type Session,
+  type SessionDeps,
+} from '@/application/session/GameSession'
 import { MIN_PLAYERS } from '@/domain/rules/game'
 import {
   normalizePseudo,
@@ -224,6 +229,37 @@ export class RoomRegistry {
     if (room.phase === 'playing') {
       this.setConnected(roomId, memberId, false)
       return ok({ room })
+    }
+
+    room.members.splice(index, 1)
+    if (room.members.length === 0) {
+      this.delete(room)
+      return ok({ room: null })
+    }
+    if (room.hostId === memberId) room.hostId = nextHost(room).id
+    this.refreshEmptySince(room)
+    return ok({ room })
+  }
+
+  /**
+   * A player gives their seat up for good. In the waiting room this is
+   * leaving. During a game they leave it with their cards and their score
+   * (see `removePlayer` for what happens to the table); once the game is
+   * over, the results keep their name. The host role passes on, and the
+   * room closes when nobody is left.
+   */
+  quit(roomId: string, memberId: string): Result<{ room: Room | null }> {
+    const room = this.rooms.get(roomId)
+    if (room === undefined) return fail('ROOM_NOT_FOUND')
+    const index = room.members.findIndex((m) => m.id === memberId)
+    if (index < 0) return fail('UNKNOWN_MEMBER')
+
+    // Seats follow the join order: the game's players and the members
+    // stay aligned as long as both lose the same seat.
+    const session = room.session
+    if (session !== null && session.game.phase !== 'finished') {
+      const now = () => new Date(this.now()).toISOString()
+      room.session = sessionRemovePlayer({ now }, session, index)
     }
 
     room.members.splice(index, 1)

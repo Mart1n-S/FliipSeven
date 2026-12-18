@@ -185,6 +185,73 @@ describe('room store: leaving', () => {
     expect(storage.loadSeat()).toEqual(seatOf(LEA.id))
   })
 
+  it('gives a game up for good from the room, and forgets the seat', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    server.push.state(roomWith([LEA, TOM], { phase: 'playing' }))
+
+    expect(await store.quit()).toEqual({ ok: true, data: null })
+
+    expect(server.sent.at(-1)).toEqual({ event: 'room:quit', payload: seatOf(LEA.id) })
+    expect(store.room).toBeNull()
+    expect(store.exitReason).toBeNull()
+    expect(storage.loadSeat()).toBeNull()
+    expect(server.closed).toBe(1)
+  })
+
+  it('gives the saved seat up from the home screen, connecting only for that', async () => {
+    storage.saveSeat(seatOf(TOM.id), { code: 'ABC234', phase: 'playing' })
+    const store = useRoomStore()
+
+    expect(await store.quit()).toEqual({ ok: true, data: null })
+
+    expect(server.sent).toEqual([{ event: 'room:quit', payload: seatOf(TOM.id) }])
+    expect(storage.loadSavedRoom()).toBeNull()
+    expect(server.closed).toBe(1)
+  })
+
+  it('forgets a seat the server no longer knows when giving it up', async () => {
+    storage.saveSeat(seatOf(TOM.id))
+    server.answer = () => ({ ok: false, error: 'ROOM_NOT_FOUND' })
+
+    expect(await useRoomStore().quit()).toEqual({ ok: true, data: null })
+    expect(storage.loadSeat()).toBeNull()
+  })
+
+  it('keeps the seat it could not give up, and does not stay connected for nothing', async () => {
+    storage.saveSeat(seatOf(TOM.id))
+    server.answer = () => ({ ok: false, error: 'NETWORK' })
+
+    expect(await useRoomStore().quit()).toEqual({ ok: false, error: 'NETWORK' })
+    expect(storage.loadSeat()).toEqual(seatOf(TOM.id))
+    expect(server.closed).toBe(1)
+  })
+
+  it('does not try to give the seat up while the connection is lost', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    server.push.status('offline')
+
+    expect(await store.quit()).toEqual({ ok: false, error: 'NETWORK' })
+    expect(server.events()).toEqual(['room:create'])
+    expect(store.room).not.toBeNull()
+  })
+
+  it('drops the seat given up from another tab', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+
+    server.push.closed('quit')
+
+    expect(store.exitReason).toBe('quit')
+    expect(storage.loadSeat()).toBeNull()
+  })
+
+  it('has nothing to give up without a seat', async () => {
+    expect(await useRoomStore().quit()).toEqual({ ok: true, data: null })
+    expect(server.sent).toEqual([])
+  })
+
   it('sends the host actions about the seat it holds', async () => {
     const store = useRoomStore()
     await store.create('Léa')

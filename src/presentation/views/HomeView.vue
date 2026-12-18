@@ -8,7 +8,7 @@ import HomeFan from '@/presentation/components/HomeFan.vue'
 import HowToPlay from '@/presentation/components/HowToPlay.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import { useGame } from '@/presentation/composables/useGame'
-import { multiplayerEnabled, savedRoom } from '@/presentation/multiplayer'
+import { multiplayerEnabled, quitSavedRoom, savedRoom } from '@/presentation/multiplayer'
 
 const router = useRouter()
 const { game, isFinished, reset } = useGame()
@@ -19,16 +19,39 @@ const canResume = computed(() => game.value !== null && !isFinished.value)
  * A seat kept in a multiplayer room (back on the home screen without
  * leaving it). Read from the phone: the home screen asks no server.
  */
-const seat = multiplayerEnabled ? savedRoom() : null
-const seatLabel =
-  seat?.phase === 'playing' ? 'Reprendre la partie à plusieurs' : 'Revenir dans la salle'
+const seat = ref(multiplayerEnabled ? savedRoom() : null)
+const inGame = computed(() => seat.value?.phase === 'playing')
+const seatLabel = computed(() =>
+  inGame.value ? 'Reprendre la partie à plusieurs' : 'Revenir dans la salle',
+)
 const seatDetail = computed(() => {
-  if (seat?.code == null) return null
-  const room = `Salle ${seat.code.slice(0, 3)} ${seat.code.slice(3)}`
-  if (seat.phase === 'playing') return `${room} · partie en cours`
-  if (seat.phase === 'lobby') return `${room} · en attente du lancement`
+  const code = seat.value?.code
+  if (code == null) return null
+  const room = `Salle ${code.slice(0, 3)} ${code.slice(3)}`
+  if (inGame.value) return `${room} · partie en cours`
+  if (seat.value?.phase === 'lobby') return `${room} · en attente du lancement`
   return room
 })
+
+/** Giving the seat up for good, so the home screen is free again. */
+const confirmQuit = ref(false)
+const quitting = ref(false)
+const quitError = ref<string | null>(null)
+const quitPrompt = computed(() =>
+  inGame.value
+    ? {
+        title: 'Abandonner la partie ?',
+        message:
+          'Tu quittes la partie avec ton score, sans pouvoir y revenir. Les autres joueurs continuent sans toi.',
+        confirm: 'Abandonner',
+      }
+    : {
+        title: 'Quitter la salle ?',
+        message:
+          "Ta place sera libérée. Tu pourras revenir avec le code tant que la partie n'a pas commencé.",
+        confirm: 'Quitter',
+      },
+)
 
 const BUTTON = 'rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:text-xl'
 const PRIMARY =
@@ -66,6 +89,16 @@ function playTogether() {
 
 function backToRoom() {
   router.push({ name: 'lobby' })
+}
+
+async function quitRoom() {
+  confirmQuit.value = false
+  quitting.value = true
+  quitError.value = null
+  const error = await quitSavedRoom()
+  quitting.value = false
+  if (error === null) seat.value = savedRoom()
+  else quitError.value = error
 }
 </script>
 
@@ -118,6 +151,26 @@ function backToRoom() {
               {{ seatDetail }}
             </span>
           </button>
+
+          <button
+            v-if="seat"
+            type="button"
+            class="-mt-1 self-center rounded-lg px-2 py-1 text-sm font-semibold text-text-tertiary underline-offset-4 transition hover:text-status-busted-text hover:underline disabled:opacity-50"
+            :disabled="quitting"
+            data-testid="quit-room"
+            @click="confirmQuit = true"
+          >
+            {{
+              quitting ? 'Un instant…' : inGame ? 'Abandonner cette partie' : 'Quitter cette salle'
+            }}
+          </button>
+          <p
+            v-if="quitError"
+            class="rounded-xl bg-status-busted/12 px-3 py-2.5 text-sm text-status-busted-text"
+            role="alert"
+          >
+            {{ quitError }}
+          </p>
 
           <button
             v-if="canResume"
@@ -188,6 +241,18 @@ function backToRoom() {
         destructive
         @confirm="confirmOverwrite"
         @cancel="showOverwriteConfirm = false"
+      />
+    </Transition>
+
+    <Transition name="dialog">
+      <ConfirmDialog
+        v-if="confirmQuit"
+        :title="quitPrompt.title"
+        :message="quitPrompt.message"
+        :confirm-label="quitPrompt.confirm"
+        destructive
+        @confirm="quitRoom"
+        @cancel="confirmQuit = false"
       />
     </Transition>
   </main>

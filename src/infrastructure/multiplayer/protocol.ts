@@ -125,6 +125,12 @@ export interface ClientToServerEvents {
   'room:new-code': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
   'room:start': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
   'room:leave': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
+  /**
+   * Give the seat up for good, even during a game (the player and their
+   * score leave it). Sent with the seat's credentials, so it works from
+   * any connection, including one that holds no seat yet.
+   */
+  'room:quit': (req: Credentials, ack: (res: Ack<null>) => void) => void
 }
 
 export type ClosedReason =
@@ -134,6 +140,8 @@ export type ClosedReason =
   | 'replaced'
   /** Nobody was left connected for too long. */
   | 'expired'
+  /** The player gave their seat up from another tab or phone. */
+  | 'quit'
 
 /** Messages the server pushes. */
 export interface ServerToClientEvents {

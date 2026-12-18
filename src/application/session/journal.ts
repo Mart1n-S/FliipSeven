@@ -130,6 +130,13 @@ export type HistoryEntry =
       readonly kind: 'deck-empty'
       readonly timestamp: string
     }
+  | {
+      // Online play: a player left the game for good, with their cards
+      // and their score.
+      readonly kind: 'player-left'
+      readonly playerPseudo: string
+      readonly timestamp: string
+    }
 
 export function nowIso(): string {
   return new Date().toISOString()

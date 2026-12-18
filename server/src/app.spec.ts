@@ -196,6 +196,43 @@ describe('multiplayer server: waiting room', () => {
       error: 'GAME_STARTED',
     })
   })
+
+  it('lets a player quit a game for good, from another phone that holds no seat', async () => {
+    await start()
+    const { host, guest, created, joined } = await tableForTwo()
+    const third = await phone()
+    data(await call(third, 'room:join', { code: created.room.code, pseudo: 'Inès' }))
+    data(await call(host, 'room:start', {}))
+
+    const closed = new Promise((resolve) => guest.once('room:closed', resolve))
+    const after = nextState(host, (room) => room.members.length === 2)
+    const home = await phone()
+    // A stranger without the token cannot do it.
+    expect(await call(home, 'room:quit', { ...joined.credentials, token: 'x'.repeat(22) })).toEqual(
+      { ok: false, error: 'UNKNOWN_MEMBER' },
+    )
+    data(await call(home, 'room:quit', joined.credentials))
+
+    expect(await closed).toBe('quit')
+    expect((await after).members.map((m) => m.pseudo)).toEqual(['Léa', 'Inès'])
+    // The seat is gone: no coming back to it.
+    expect(await call(home, 'room:resume', joined.credentials)).toEqual({
+      ok: false,
+      error: 'UNKNOWN_MEMBER',
+    })
+  })
+
+  it('lets a player quit from the seat they hold, and keeps the connection usable', async () => {
+    await start()
+    const { host, guest, joined } = await tableForTwo()
+    const after = nextState(host, (room) => room.members.length === 1)
+
+    data(await call(guest, 'room:quit', joined.credentials))
+
+    expect((await after).members.map((m) => m.pseudo)).toEqual(['Léa'])
+    expect(guest.connected).toBe(true)
+    expect(data(await call(guest, 'room:create', { pseudo: 'Tom' })).room.members).toHaveLength(1)
+  })
 })
 
 describe('multiplayer server: protection', () => {

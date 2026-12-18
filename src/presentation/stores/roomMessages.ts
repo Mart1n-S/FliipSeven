@@ -24,6 +24,7 @@ const EXIT_MESSAGES: Record<ExitReason, string> = {
   kicked: "L'hôte t'a retiré de la salle.",
   replaced: 'Ta place a été reprise depuis un autre onglet ou un autre téléphone.',
   expired: "La salle a fermé : plus personne n'y était connecté.",
+  quit: 'Tu as quitté la salle depuis un autre onglet ou un autre téléphone.',
   gone: "Cette salle n'existe plus. Crée-en une nouvelle ou rejoins-en une autre.",
 }
 

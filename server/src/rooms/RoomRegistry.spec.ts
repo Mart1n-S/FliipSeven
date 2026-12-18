@@ -221,6 +221,70 @@ describe('RoomRegistry: leaving and housekeeping', () => {
     expect(room.members[1]!.connected).toBe(false)
   })
 
+  it('frees the seat of a player who quits the waiting room', () => {
+    const { room, host, members } = roomWith('Tom', 'Inès')
+
+    expect(value(registry.quit(room.id, host.id)).room).toBe(room)
+
+    expect(room.members.map((m) => m.pseudo)).toEqual(['Tom', 'Inès'])
+    expect(room.hostId).toBe(members[0]!.id)
+    expect(value(registry.join(room.code, 'Léa')).member.pseudo).toBe('Léa')
+  })
+
+  it('takes a player who quits a game out of it, with their score', () => {
+    const { room, host, members } = roomWith('Tom', 'Inès')
+    value(registry.start(room.id, host.id, { random: zero }))
+    clock = Date.UTC(2026, 11, 19, 10)
+
+    value(registry.quit(room.id, members[0]!.id))
+
+    expect(room.members.map((m) => m.pseudo)).toEqual(['Léa', 'Inès'])
+    // The game's seats stay in line with the members.
+    expect(room.session?.game.players.map((p) => p.pseudo)).toEqual(['Léa', 'Inès'])
+    expect(room.session?.game.phase).toBe('in-round')
+    expect(room.session?.history.at(-1)).toEqual({
+      kind: 'player-left',
+      playerPseudo: 'Tom',
+      timestamp: '2026-12-19T10:00:00.000Z',
+    })
+    // Their token died with their seat.
+    expect(registry.authenticate(room.id, members[0]!.id, members[0]!.token)).toEqual({
+      ok: false,
+      error: 'UNKNOWN_MEMBER',
+    })
+  })
+
+  it('ends the game when a single player is left, and closes the room after the last one', () => {
+    const { room, host, members } = roomWith('Tom')
+    value(registry.start(room.id, host.id, { random: zero }))
+
+    value(registry.quit(room.id, host.id))
+    expect(room.session?.game.phase).toBe('finished')
+    expect(room.hostId).toBe(members[0]!.id)
+    expect(registry.activeGamesCount).toBe(0)
+
+    // Once the game is over, the results keep everyone's name.
+    expect(value(registry.quit(room.id, members[0]!.id)).room).toBeNull()
+    expect(registry.get(room.id)).toBeUndefined()
+  })
+
+  it('keeps the results of a finished game when a player quits it', () => {
+    const { room, host, members } = roomWith('Tom', 'Inès')
+    value(registry.start(room.id, host.id, { random: zero }))
+    room.session = { ...room.session!, game: { ...room.session!.game, phase: 'finished' } }
+
+    value(registry.quit(room.id, members[0]!.id))
+
+    expect(room.members).toHaveLength(2)
+    expect(room.session.game.players).toHaveLength(3)
+  })
+
+  it('refuses to quit a room or a seat that does not exist', () => {
+    const { room } = roomWith('Tom')
+    expect(registry.quit('room-404', 'member-1')).toEqual({ ok: false, error: 'ROOM_NOT_FOUND' })
+    expect(registry.quit(room.id, 'member-404')).toEqual({ ok: false, error: 'UNKNOWN_MEMBER' })
+  })
+
   it('hands the host role over when the host stays away too long', () => {
     const { room, host, members } = roomWith('Tom')
     registry.setConnected(room.id, host.id, false)

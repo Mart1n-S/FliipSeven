@@ -194,6 +194,31 @@ export const useRoomStore = defineStore('room', () => {
     exit(null, !keepSeat)
   }
 
+  /**
+   * Give the seat up for good: in the waiting room, during a game (the
+   * player and their score leave it), or from the home screen, where no
+   * connection is open yet. The seat is forgotten once the server agrees,
+   * or says it no longer exists; otherwise it stays, to try again or to
+   * come back to it.
+   */
+  async function quit(): Promise<Reply<null>> {
+    const seat = credentials.value ?? deps.storage.loadSeat()
+    if (seat === null) return DONE
+    if (credentials.value !== null && !online.value) return { ok: false, error: 'NETWORK' }
+    const reply = await request('room:quit', seat)
+    if (!reply.ok && reply.error !== 'ROOM_NOT_FOUND' && reply.error !== 'UNKNOWN_MEMBER') {
+      // Opened only for this request (home screen): do not keep it open.
+      if (room.value === null) {
+        connection?.close()
+        connection = null
+      }
+      return reply
+    }
+    credentials.value = seat
+    exit(null)
+    return DONE
+  }
+
   function dismissExit(): void {
     exitReason.value = null
   }
@@ -222,6 +247,7 @@ export const useRoomStore = defineStore('room', () => {
     renewCode,
     start,
     leave,
+    quit,
     dismissExit,
     rememberedPseudo,
   }
