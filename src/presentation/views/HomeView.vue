@@ -8,11 +8,56 @@ import HomeFan from '@/presentation/components/HomeFan.vue'
 import HowToPlay from '@/presentation/components/HowToPlay.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import { useGame } from '@/presentation/composables/useGame'
+import { multiplayerEnabled, quitSavedRoom, savedRoom } from '@/presentation/multiplayer'
 
 const router = useRouter()
 const { game, isFinished, reset } = useGame()
 
 const canResume = computed(() => game.value !== null && !isFinished.value)
+
+/**
+ * A seat kept in a multiplayer room (back on the home screen without
+ * leaving it). Read from the phone: the home screen asks no server.
+ */
+const seat = ref(multiplayerEnabled ? savedRoom() : null)
+const inGame = computed(() => seat.value?.phase === 'playing')
+const seatLabel = computed(() =>
+  inGame.value ? 'Reprendre la partie à plusieurs' : 'Revenir dans la salle',
+)
+const seatDetail = computed(() => {
+  const code = seat.value?.code
+  if (code == null) return null
+  const room = `Salle ${code.slice(0, 3)} ${code.slice(3)}`
+  if (inGame.value) return `${room} · partie en cours`
+  if (seat.value?.phase === 'lobby') return `${room} · en attente du lancement`
+  return room
+})
+
+/** Giving the seat up for good, so the home screen is free again. */
+const confirmQuit = ref(false)
+const quitting = ref(false)
+const quitError = ref<string | null>(null)
+const quitPrompt = computed(() =>
+  inGame.value
+    ? {
+        title: 'Abandonner la partie ?',
+        message:
+          'Tu quittes la partie avec ton score, sans pouvoir y revenir. Les autres joueurs continuent sans toi.',
+        confirm: 'Abandonner',
+      }
+    : {
+        title: 'Quitter la salle ?',
+        message:
+          "Ta place sera libérée. Tu pourras revenir avec le code tant que la partie n'a pas commencé.",
+        confirm: 'Quitter',
+      },
+)
+
+const BUTTON = 'rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:text-xl'
+const PRIMARY =
+  'bg-status-active text-text-inverse shadow-lg shadow-status-active/30 hover:brightness-105'
+const SECONDARY =
+  'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
 
 const showOverwriteConfirm = ref(false)
 
@@ -36,6 +81,24 @@ function confirmOverwrite() {
 
 function goToSetup() {
   router.push({ name: 'setup' })
+}
+
+function playTogether() {
+  router.push({ name: 'multi' })
+}
+
+function backToRoom() {
+  router.push({ name: 'lobby' })
+}
+
+async function quitRoom() {
+  confirmQuit.value = false
+  quitting.value = true
+  quitError.value = null
+  const error = await quitSavedRoom()
+  quitting.value = false
+  if (error === null) seat.value = savedRoom()
+  else quitError.value = error
 }
 </script>
 
@@ -65,14 +128,55 @@ function goToSetup() {
           Flip 7
         </h1>
         <p class="mt-6 text-[15px] text-text-secondary lg:mt-8 lg:text-lg">
-          Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
+          <template v-if="multiplayerEnabled">
+            Le jeu de stop ou encore, de 2 à 18 joueurs, sur un seul téléphone ou chacun sur le
+            sien.
+          </template>
+          <template v-else>
+            Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
+          </template>
         </p>
 
         <div class="mt-8 flex w-full flex-col gap-3 lg:max-w-sm">
           <button
+            v-if="seat"
+            type="button"
+            class="flex min-h-14 flex-col items-center justify-center py-2 leading-tight lg:min-h-16"
+            :class="[BUTTON, PRIMARY]"
+            data-testid="back-to-room"
+            @click="backToRoom"
+          >
+            {{ seatLabel }}
+            <span v-if="seatDetail" class="mt-0.5 text-[13px] font-semibold opacity-75">
+              {{ seatDetail }}
+            </span>
+          </button>
+
+          <button
+            v-if="seat"
+            type="button"
+            class="h-12 rounded-2xl px-6 text-base font-bold text-status-busted-text ring-1 ring-status-busted/40 transition hover:bg-status-busted/10 active:scale-[0.98] disabled:opacity-50 lg:h-14"
+            :disabled="quitting"
+            data-testid="quit-room"
+            @click="confirmQuit = true"
+          >
+            {{
+              quitting ? 'Un instant…' : inGame ? 'Abandonner cette partie' : 'Quitter cette salle'
+            }}
+          </button>
+          <p
+            v-if="quitError"
+            class="rounded-xl bg-status-busted/12 px-3 py-2.5 text-sm text-status-busted-text"
+            role="alert"
+          >
+            {{ quitError }}
+          </p>
+
+          <button
             v-if="canResume"
             type="button"
-            class="h-14 rounded-2xl bg-status-active px-6 text-lg font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] lg:h-16 lg:text-xl"
+            class="h-14 lg:h-16"
+            :class="[BUTTON, seat ? SECONDARY : PRIMARY]"
             @click="resume"
           >
             Reprendre la partie
@@ -80,15 +184,22 @@ function goToSetup() {
 
           <button
             type="button"
-            class="h-14 rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:h-16 lg:text-xl"
-            :class="
-              canResume
-                ? 'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
-                : 'bg-status-active text-text-inverse shadow-lg shadow-status-active/30 hover:brightness-105'
-            "
+            class="h-14 lg:h-16"
+            :class="[BUTTON, canResume || seat ? SECONDARY : PRIMARY]"
             @click="startNew"
           >
             Nouvelle partie
+          </button>
+
+          <button
+            v-if="multiplayerEnabled && !seat"
+            type="button"
+            class="h-14 lg:h-16"
+            :class="[BUTTON, SECONDARY]"
+            data-testid="play-together"
+            @click="playTogether"
+          >
+            Jouer à plusieurs
           </button>
         </div>
 
@@ -130,6 +241,18 @@ function goToSetup() {
         destructive
         @confirm="confirmOverwrite"
         @cancel="showOverwriteConfirm = false"
+      />
+    </Transition>
+
+    <Transition name="dialog">
+      <ConfirmDialog
+        v-if="confirmQuit"
+        :title="quitPrompt.title"
+        :message="quitPrompt.message"
+        :confirm-label="quitPrompt.confirm"
+        destructive
+        @confirm="quitRoom"
+        @cancel="confirmQuit = false"
       />
     </Transition>
   </main>

@@ -59,6 +59,7 @@ Exemples du livret : `3+11+5+7+10 = 36`, avec ×2 = `72`, avec +10 = `46`, Flip 
 | **Routing**      | Vue Router                                              |
 | **Styles**       | Tailwind CSS v4 + Geist / Big Shoulders Display         |
 | **Utilitaires**  | VueUse                                                  |
+| **Multijoueur**  | Serveur Node.js + Socket.IO (WebSocket)                 |
 | **Tests**        | Vitest + @vue/test-utils                                |
 | **Qualité code** | ESLint + Prettier                                       |
 
@@ -72,7 +73,10 @@ src/
 ├── application/        # Cas d'usage (orchestrent le domaine) + ports
 ├── infrastructure/     # Adapters (persistance, localStorage, etc.)
 └── presentation/       # Vue, Pinia, Tailwind, assets
+server/                 # Serveur multijoueur : réutilise domain/ et application/
 ```
+
+En multijoueur, le serveur fait autorité : il mélange, distribue et applique les règles avec le même moteur que le jeu solo. Les téléphones n'envoient que des intentions (créer, rejoindre, lancer…) et l'ordre du paquet ne quitte jamais le serveur. Rien n'est stocké : les salles vivent en mémoire, sans compte ni base de données.
 
 **Avantage clé** : Le moteur de jeu (domaine + cas d'usage) est entièrement testable sans Vue. Les règles ne dépendent jamais du framework.
 
@@ -80,7 +84,7 @@ src/
 
 ### Prérequis
 
-- Node.js 18+
+- Node.js 24 (LTS), version 24.24.0 ou plus récente
 - npm
 
 ### Installation locale
@@ -97,7 +101,20 @@ npm install
 npm run dev
 ```
 
-L'app sera accessible à `http://localhost:5173`.
+L'app sera accessible à `http://localhost:5173/FliipSeven/`.
+
+### Tester le jeu à plusieurs en local
+
+Le jeu à plusieurs passe par le serveur multijoueur (`server/`). Dans deux terminaux :
+
+```bash
+npm run dev:server   # serveur multijoueur, port 3000
+npm run dev:multi    # l'app, avec le bouton « Jouer à plusieurs »
+```
+
+Puis ouvrir `http://localhost:5173/FliipSeven/` une fois par joueur, chacun dans un navigateur à part (ou une fenêtre normale et une fenêtre privée) : un même navigateur retient une seule place. Pour essayer depuis un téléphone sur le même Wi-Fi : `npm run dev:multi -- --host`, puis ouvrir l'adresse « Network » affichée.
+
+La version publiée sur GitHub Pages reste en solo : le bouton et les écrans du jeu à plusieurs n'y sont pas inclus.
 
 ### Build de production
 
@@ -172,7 +189,7 @@ Deux workflows GitHub Actions :
 
 ## 🔜 Futures versions
 
-- **Multijoueur en temps réel** – chaque joueur suit la partie sur son propre téléphone (WebSocket), sans avoir à se passer un seul appareil.
+- **Multijoueur en temps réel** – chaque joueur suit la partie sur son propre téléphone (WebSocket), sans avoir à se passer un seul appareil. En cours : la salle d'attente est prête (salle créée avec un code, lien d'invitation, exclusion avec changement de code, retour à sa place après un rechargement ou une coupure) ; le plateau de jeu en réseau arrive ensuite.
 
 ## 📝 Licence
 
