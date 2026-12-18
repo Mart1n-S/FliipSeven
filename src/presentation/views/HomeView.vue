@@ -155,7 +155,7 @@ async function quitRoom() {
           <button
             v-if="seat"
             type="button"
-            class="-mt-1 self-center rounded-lg px-2 py-1 text-sm font-semibold text-text-tertiary underline-offset-4 transition hover:text-status-busted-text hover:underline disabled:opacity-50"
+            class="h-12 rounded-2xl px-6 text-base font-bold text-status-busted-text ring-1 ring-status-busted/40 transition hover:bg-status-busted/10 active:scale-[0.98] disabled:opacity-50 lg:h-14"
             :disabled="quitting"
             data-testid="quit-room"
             @click="confirmQuit = true"
