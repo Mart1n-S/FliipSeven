@@ -46,6 +46,8 @@ void props
     >
       <h2 class="text-lg font-semibold text-text-primary">{{ title }}</h2>
       <p class="mt-2 text-sm text-text-secondary">{{ message }}</p>
+      <!-- Optional extra choice, such as a checkbox. -->
+      <slot />
 
       <div class="mt-5 flex gap-2">
         <button

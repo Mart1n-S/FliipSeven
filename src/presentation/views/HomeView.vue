@@ -14,6 +14,9 @@ const { game, isFinished, reset } = useGame()
 
 const canResume = computed(() => game.value !== null && !isFinished.value)
 
+/** Only the build that ships multiplayer has its screens. */
+const multiplayerEnabled = router.hasRoute('multi')
+
 const showOverwriteConfirm = ref(false)
 
 function resume() {
@@ -36,6 +39,10 @@ function confirmOverwrite() {
 
 function goToSetup() {
   router.push({ name: 'setup' })
+}
+
+function playTogether() {
+  router.push({ name: 'multi' })
 }
 </script>
 
@@ -65,7 +72,13 @@ function goToSetup() {
           Flip 7
         </h1>
         <p class="mt-6 text-[15px] text-text-secondary lg:mt-8 lg:text-lg">
-          Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
+          <template v-if="multiplayerEnabled">
+            Le jeu de stop ou encore, de 2 à 18 joueurs, sur un seul téléphone ou chacun sur le
+            sien.
+          </template>
+          <template v-else>
+            Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
+          </template>
         </p>
 
         <div class="mt-8 flex w-full flex-col gap-3 lg:max-w-sm">
@@ -89,6 +102,16 @@ function goToSetup() {
             @click="startNew"
           >
             Nouvelle partie
+          </button>
+
+          <button
+            v-if="multiplayerEnabled"
+            type="button"
+            class="h-14 rounded-2xl bg-surface-raised px-6 text-lg font-bold text-text-primary ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] lg:h-16 lg:text-xl"
+            data-testid="play-together"
+            @click="playTogether"
+          >
+            Jouer à plusieurs
           </button>
         </div>
 

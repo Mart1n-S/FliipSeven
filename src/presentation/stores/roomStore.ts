@@ -1,0 +1,224 @@
+import { defineStore } from 'pinia'
+import { computed, ref, shallowRef } from 'vue'
+import { MIN_PLAYERS } from '@/domain/rules/game'
+import type {
+  ClosedReason,
+  Credentials,
+  JoinResult,
+  PublicMember,
+  PublicRoom,
+} from '@/infrastructure/multiplayer/protocol'
+import {
+  browserMultiplayerStorage,
+  type MultiplayerStorage,
+} from '@/infrastructure/multiplayer/seatStorage'
+import {
+  connectToRoomServer,
+  type Reply,
+  type RequestOf,
+  type ResultOf,
+  type RoomConnection,
+  type RoomConnectionListeners,
+  type RoomRequest,
+} from '@/infrastructure/multiplayer/socketClient'
+
+/**
+ * Why this phone is no longer in a room, when it did not choose to leave:
+ * the server closed its seat, or the seat could not be found again
+ * (`gone`: the room expired, or the server restarted).
+ */
+export type ExitReason = ClosedReason | 'gone'
+
+interface RoomStoreDeps {
+  connect: (listeners: RoomConnectionListeners) => RoomConnection
+  storage: MultiplayerStorage
+}
+
+let activeDeps: RoomStoreDeps = {
+  connect: (listeners) => connectToRoomServer(listeners),
+  storage: browserMultiplayerStorage(),
+}
+
+/** Tests swap the server connection and the storage for fakes, before creating the store. */
+export function setRoomStoreDeps(deps: Partial<RoomStoreDeps>): void {
+  activeDeps = { ...activeDeps, ...deps }
+}
+
+const DONE: Reply<null> = { ok: true, data: null }
+
+/**
+ * This phone's view of its multiplayer room.
+ *
+ * The server owns the room: the store only mirrors what it pushes
+ * (`room:state`) and sends requests, each answered with a {@link Reply}.
+ * The connection opens on the first request, so solo players never open
+ * one. After a network drop, Socket.IO reconnects by itself and the store
+ * claims its seat back with the saved token.
+ */
+export const useRoomStore = defineStore('room', () => {
+  const deps = activeDeps
+  const room = shallowRef<PublicRoom | null>(null)
+  const credentials = shallowRef<Credentials | null>(null)
+  const online = ref(false)
+  /** The server is being updated: no new room or game until it is back. */
+  const draining = ref(false)
+  const exitReason = ref<ExitReason | null>(null)
+  let connection: RoomConnection | null = null
+
+  const me = computed<PublicMember | null>(() => member(credentials.value?.memberId))
+  const host = computed<PublicMember | null>(() => member(room.value?.hostId))
+  const isHost = computed(() => me.value !== null && me.value.id === room.value?.hostId)
+  const enoughPlayers = computed(() => (room.value?.members.length ?? 0) >= MIN_PLAYERS)
+  const everyoneConnected = computed(() => room.value?.members.every((m) => m.connected) ?? false)
+  const canStart = computed(
+    () =>
+      isHost.value &&
+      room.value?.phase === 'lobby' &&
+      enoughPlayers.value &&
+      everyoneConnected.value,
+  )
+
+  function member(id: string | undefined): PublicMember | null {
+    return room.value?.members.find((m) => m.id === id) ?? null
+  }
+
+  const listeners: RoomConnectionListeners = {
+    state(next) {
+      if (next.id === credentials.value?.roomId) room.value = next
+    },
+    closed(reason) {
+      // A seat taken over by another tab is still valid there: keep it saved.
+      exit(reason, reason !== 'replaced')
+    },
+    draining() {
+      draining.value = true
+    },
+    status(status) {
+      online.value = status === 'online'
+      // Back after a drop: the server dropped this connection from the room.
+      if (status === 'online' && room.value !== null) void resume()
+    },
+  }
+
+  function request<E extends RoomRequest>(
+    event: E,
+    payload: RequestOf<E>,
+  ): Promise<Reply<ResultOf<E>>> {
+    connection ??= deps.connect(listeners)
+    return connection.request(event, payload)
+  }
+
+  /** Take the seat the server just gave. */
+  function enter(reply: Reply<JoinResult>): Reply<null> {
+    if (!reply.ok) return reply
+    credentials.value = reply.data.credentials
+    room.value = reply.data.room
+    exitReason.value = null
+    deps.storage.saveSeat(reply.data.credentials)
+    return DONE
+  }
+
+  function exit(reason: ExitReason | null, forget = true): void {
+    if (forget && credentials.value !== null) deps.storage.forgetSeat(credentials.value)
+    room.value = null
+    credentials.value = null
+    exitReason.value = reason
+    online.value = false
+    draining.value = false
+    connection?.close()
+    connection = null
+  }
+
+  async function create(pseudo: string): Promise<Reply<null>> {
+    deps.storage.savePseudo(pseudo)
+    return enter(await request('room:create', { pseudo }))
+  }
+
+  async function join(code: string, pseudo: string): Promise<Reply<null>> {
+    deps.storage.savePseudo(pseudo)
+    return enter(await request('room:join', { code, pseudo }))
+  }
+
+  /** Is there a seat to come back to (in this tab, or saved on the phone)? */
+  function hasSeat(): boolean {
+    return credentials.value !== null || deps.storage.loadSeat() !== null
+  }
+
+  /** Claim the seat back: after a reload, a reopened link or a network drop. */
+  async function resume(): Promise<Reply<null>> {
+    const seat = credentials.value ?? deps.storage.loadSeat()
+    if (seat === null) return { ok: false, error: 'NOT_IN_ROOM' }
+    credentials.value = seat
+    const reply = await request('room:resume', seat)
+    if (!reply.ok && (reply.error === 'ROOM_NOT_FOUND' || reply.error === 'UNKNOWN_MEMBER')) {
+      exit('gone')
+      return reply
+    }
+    return enter(reply)
+  }
+
+  /** A request about the seat already held. Refused at once while offline. */
+  async function seatRequest<E extends RoomRequest>(
+    event: E,
+    payload: RequestOf<E>,
+  ): Promise<Reply<null>> {
+    if (credentials.value === null) return { ok: false, error: 'NOT_IN_ROOM' }
+    if (!online.value) return { ok: false, error: 'NETWORK' }
+    const reply = await request(event, payload)
+    return reply.ok ? DONE : reply
+  }
+
+  function kick(memberId: string, changeCode: boolean): Promise<Reply<null>> {
+    return seatRequest('room:kick', { memberId, changeCode })
+  }
+
+  function renewCode(): Promise<Reply<null>> {
+    return seatRequest('room:new-code', {})
+  }
+
+  function start(): Promise<Reply<null>> {
+    return seatRequest('room:start', {})
+  }
+
+  /**
+   * Leave the room. Done on this phone even if the server cannot be told.
+   * A game keeps its players: the seat stays saved, to come back to it.
+   */
+  async function leave(): Promise<void> {
+    const keepSeat = room.value?.phase === 'playing'
+    await seatRequest('room:leave', {})
+    exit(null, !keepSeat)
+  }
+
+  function dismissExit(): void {
+    exitReason.value = null
+  }
+
+  function rememberedPseudo(): string {
+    return deps.storage.loadPseudo()
+  }
+
+  return {
+    room,
+    credentials,
+    online,
+    draining,
+    exitReason,
+    me,
+    host,
+    isHost,
+    enoughPlayers,
+    everyoneConnected,
+    canStart,
+    create,
+    join,
+    hasSeat,
+    resume,
+    kick,
+    renewCode,
+    start,
+    leave,
+    dismissExit,
+    rememberedPseudo,
+  }
+})

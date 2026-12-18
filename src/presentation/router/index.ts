@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import { multiplayerRoutes } from '@/presentation/router/multiplayerRoutes'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -16,6 +17,8 @@ const routes: RouteRecordRaw[] = [
     name: 'game',
     component: () => import('@/presentation/views/GameView.vue'),
   },
+  // Empty in the solo build (see multiplayerRoutes.ts).
+  ...multiplayerRoutes,
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

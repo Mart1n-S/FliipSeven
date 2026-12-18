@@ -21,7 +21,10 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          # Same line as the multiplayer server; always the latest patch,
+          # so security releases are picked up without touching this file.
+          node-version: '24'
+          check-latest: true
           cache: 'npm'
 
       - name: Install dependencies
