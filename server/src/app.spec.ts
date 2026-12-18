@@ -221,6 +221,25 @@ describe('multiplayer server: protection', () => {
     ).toEqual({ ok: false, error: 'INVALID_REQUEST' })
   })
 
+  it.each([
+    // A valid request but for its depth: the standard parser would let it through.
+    ['nested too deeply', `21["room:create",{"pseudo":${'['.repeat(50)}${']'.repeat(50)}}]`],
+    ['too big', `21["room:create",{"pseudo":"${'a'.repeat(20_000)}"}]`],
+    ['broken JSON', '21["room:create",{"pseudo":'],
+    ['binary', '51-["room:create",{"_placeholder":true,"num":0}]'],
+  ])('hangs up on a phone sending a message %s, and keeps serving the others', async (_, raw) => {
+    await start()
+    const attacker = await phone()
+    const other = await phone()
+    const hungUp = new Promise((resolve) => attacker.once('disconnect', () => resolve(true)))
+
+    // Straight onto the wire, past the client's own encoder.
+    attacker.io.engine.send(raw)
+
+    expect(await hungUp).toBe(true)
+    expect((await call(other, 'room:create', { pseudo: 'Léa' })).ok).toBe(true)
+  })
+
   it('limits how many rooms one address may open', async () => {
     await start({}, { limits: { createsPerWindow: 2 } })
     for (const pseudo of ['A', 'B']) {

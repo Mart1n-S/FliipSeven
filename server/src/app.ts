@@ -7,6 +7,7 @@ import { CryptoRandomProvider } from '@/infrastructure/random/CryptoRandomProvid
 import type { ServerConfig } from './config'
 import { createHttpHandler } from './http'
 import { silentLogger, type Logger } from './log'
+import { guardedParser } from './net/guardedParser'
 import { attachRoomSockets, type Flip7Io, type Limits } from './net/roomSockets'
 import { RoomRegistry, type RegistryOptions } from './rooms/RoomRegistry'
 
@@ -66,6 +67,8 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
     transports: ['websocket'],
     serveClient: false,
     maxHttpBufferSize: MAX_MESSAGE_BYTES,
+    // Nesting checked and binary refused before any JSON.parse.
+    parser: guardedParser,
     pingInterval: PING_INTERVAL_MS,
     pingTimeout: PING_TIMEOUT_MS,
     // Only pages of our own site may connect (stops another site from
