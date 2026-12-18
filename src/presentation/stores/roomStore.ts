@@ -84,7 +84,11 @@ export const useRoomStore = defineStore('room', () => {
 
   const listeners: RoomConnectionListeners = {
     state(next) {
-      if (next.id === credentials.value?.roomId) room.value = next
+      const seat = credentials.value
+      if (seat === null || next.id !== seat.roomId) return
+      room.value = next
+      // Kept current for the home screen's way back (code, game started...).
+      deps.storage.saveSeat(seat, next)
     },
     closed(reason) {
       // A seat taken over by another tab is still valid there: keep it saved.
@@ -114,7 +118,7 @@ export const useRoomStore = defineStore('room', () => {
     credentials.value = reply.data.credentials
     room.value = reply.data.room
     exitReason.value = null
-    deps.storage.saveSeat(reply.data.credentials)
+    deps.storage.saveSeat(reply.data.credentials, reply.data.room)
     return DONE
   }
 

@@ -35,7 +35,7 @@ const codeLabel = computed(() =>
   room.value === null ? '' : `Code de la salle : ${[...room.value.code].join(' ')}`,
 )
 const leaveMessage = computed(() => {
-  if (room.value?.phase === 'playing') return 'Tu pourras reprendre ta place en rouvrant le lien.'
+  if (room.value?.phase === 'playing') return "Tu pourras reprendre ta place depuis l'accueil."
   if (isHost.value) return "Le rôle d'hôte passera au joueur suivant."
   return "Tu pourras revenir avec le code tant que la partie n'a pas commencé."
 })

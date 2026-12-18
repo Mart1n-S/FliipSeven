@@ -52,6 +52,16 @@ describe('room store: entering a room', () => {
     expect(store.room?.members.map((m) => m.pseudo)).toEqual(['Léa', 'Tom'])
   })
 
+  it('keeps the saved room current, for the way back from the home screen', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    expect(storage.loadSavedRoom()).toEqual({ code: 'ABC234', phase: 'lobby' })
+
+    server.push.state(roomWith([LEA, TOM], { code: 'XYZ789', phase: 'playing' }))
+
+    expect(storage.loadSavedRoom()).toEqual({ code: 'XYZ789', phase: 'playing' })
+  })
+
   it('lets the host start only with two connected players or more', async () => {
     const store = useRoomStore()
     await store.create('Léa')

@@ -8,14 +8,33 @@ import HomeFan from '@/presentation/components/HomeFan.vue'
 import HowToPlay from '@/presentation/components/HowToPlay.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import { useGame } from '@/presentation/composables/useGame'
+import { multiplayerEnabled, savedRoom } from '@/presentation/multiplayer'
 
 const router = useRouter()
 const { game, isFinished, reset } = useGame()
 
 const canResume = computed(() => game.value !== null && !isFinished.value)
 
-/** Only the build that ships multiplayer has its screens. */
-const multiplayerEnabled = router.hasRoute('multi')
+/**
+ * A seat kept in a multiplayer room (back on the home screen without
+ * leaving it). Read from the phone: the home screen asks no server.
+ */
+const seat = multiplayerEnabled ? savedRoom() : null
+const seatLabel =
+  seat?.phase === 'playing' ? 'Reprendre la partie à plusieurs' : 'Revenir dans la salle'
+const seatDetail = computed(() => {
+  if (seat?.code == null) return null
+  const room = `Salle ${seat.code.slice(0, 3)} ${seat.code.slice(3)}`
+  if (seat.phase === 'playing') return `${room} · partie en cours`
+  if (seat.phase === 'lobby') return `${room} · en attente du lancement`
+  return room
+})
+
+const BUTTON = 'rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:text-xl'
+const PRIMARY =
+  'bg-status-active text-text-inverse shadow-lg shadow-status-active/30 hover:brightness-105'
+const SECONDARY =
+  'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
 
 const showOverwriteConfirm = ref(false)
 
@@ -43,6 +62,10 @@ function goToSetup() {
 
 function playTogether() {
   router.push({ name: 'multi' })
+}
+
+function backToRoom() {
+  router.push({ name: 'lobby' })
 }
 </script>
 
@@ -83,9 +106,24 @@ function playTogether() {
 
         <div class="mt-8 flex w-full flex-col gap-3 lg:max-w-sm">
           <button
+            v-if="seat"
+            type="button"
+            class="flex min-h-14 flex-col items-center justify-center py-2 leading-tight lg:min-h-16"
+            :class="[BUTTON, PRIMARY]"
+            data-testid="back-to-room"
+            @click="backToRoom"
+          >
+            {{ seatLabel }}
+            <span v-if="seatDetail" class="mt-0.5 text-[13px] font-semibold opacity-75">
+              {{ seatDetail }}
+            </span>
+          </button>
+
+          <button
             v-if="canResume"
             type="button"
-            class="h-14 rounded-2xl bg-status-active px-6 text-lg font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] lg:h-16 lg:text-xl"
+            class="h-14 lg:h-16"
+            :class="[BUTTON, seat ? SECONDARY : PRIMARY]"
             @click="resume"
           >
             Reprendre la partie
@@ -93,21 +131,18 @@ function playTogether() {
 
           <button
             type="button"
-            class="h-14 rounded-2xl px-6 text-lg font-bold transition active:scale-[0.98] lg:h-16 lg:text-xl"
-            :class="
-              canResume
-                ? 'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
-                : 'bg-status-active text-text-inverse shadow-lg shadow-status-active/30 hover:brightness-105'
-            "
+            class="h-14 lg:h-16"
+            :class="[BUTTON, canResume || seat ? SECONDARY : PRIMARY]"
             @click="startNew"
           >
             Nouvelle partie
           </button>
 
           <button
-            v-if="multiplayerEnabled"
+            v-if="multiplayerEnabled && !seat"
             type="button"
-            class="h-14 rounded-2xl bg-surface-raised px-6 text-lg font-bold text-text-primary ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] lg:h-16 lg:text-xl"
+            class="h-14 lg:h-16"
+            :class="[BUTTON, SECONDARY]"
             data-testid="play-together"
             @click="playTogether"
           >

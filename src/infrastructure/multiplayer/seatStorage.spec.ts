@@ -43,6 +43,28 @@ describe('multiplayer storage', () => {
     }
   })
 
+  it('keeps the room as last seen, for the way back from the home screen', () => {
+    const storage = browserMultiplayerStorage()
+    expect(storage.loadSavedRoom()).toBeNull()
+
+    storage.saveSeat(seat, { code: 'ABC234', phase: 'lobby' })
+    expect(storage.loadSavedRoom()).toEqual({ code: 'ABC234', phase: 'lobby' })
+    // The server is only ever sent the three fields it expects.
+    expect(storage.loadSeat()).toStrictEqual(seat)
+
+    storage.saveSeat(seat, { code: 'XYZ789', phase: 'playing' })
+    expect(storage.loadSavedRoom()).toEqual({ code: 'XYZ789', phase: 'playing' })
+  })
+
+  it('still finds a seat saved without its room, or with a damaged one', () => {
+    localStorage.setItem(SEAT_STORAGE_KEY, JSON.stringify(seat))
+    expect(browserMultiplayerStorage().loadSavedRoom()).toEqual({ code: null, phase: null })
+
+    localStorage.setItem(SEAT_STORAGE_KEY, JSON.stringify({ ...seat, code: '<b>', phase: 'won' }))
+    expect(browserMultiplayerStorage().loadSavedRoom()).toEqual({ code: null, phase: null })
+    expect(browserMultiplayerStorage().loadSeat()).toStrictEqual(seat)
+  })
+
   it('forgets its own seat but not one another tab has taken since', () => {
     const storage = browserMultiplayerStorage()
     storage.saveSeat(seat)

@@ -11,14 +11,16 @@ const fromRoot = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 export default defineConfig(({ mode }) => {
   // `--mode multi` (see .env.multi) builds the version with multiplayer,
   // served by the multiplayer server. Any other build is solo only: it swaps
-  // the multiplayer screens for an empty list, so they are not bundled.
-  const multiplayer = loadEnv(mode, fromRoot('.'), 'VITE_').VITE_MULTIPLAYER === 'true'
+  // the multiplayer entry point for an empty one, so none of it is bundled.
+  // Tests run the real one: they cover the multiplayer screens too.
+  const multiplayer =
+    mode === 'test' || loadEnv(mode, fromRoot('.'), 'VITE_').VITE_MULTIPLAYER === 'true'
   const soloOnly = multiplayer
     ? []
     : [
         {
-          find: /^@\/presentation\/router\/multiplayerRoutes$/,
-          replacement: fromRoot('./src/presentation/router/multiplayerRoutes.solo.ts'),
+          find: /^@\/presentation\/multiplayer$/,
+          replacement: fromRoot('./src/presentation/multiplayer.solo.ts'),
         },
       ]
 
