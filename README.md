@@ -2,14 +2,15 @@
 
 Une adaptation web responsive du jeu de cartes **Flip 7** (créé par Eric Olsen, The Op Games).
 
-> **Jouable entièrement sur un seul téléphone.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
+> **Sur un seul téléphone qu'on se passe, ou chacun sur le sien.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
 
 ## 📱 Accès en ligne
 
-L'application est directement accessible via GitHub Pages :  
-👉 **[Flip 7 - Jouer maintenant](https://mart1n-s.github.io/FliipSeven/#/)**
+👉 **[Flip 7 - version complète](https://flip7.martinsimon-dev.fr/#/)** : sur un seul téléphone **et** « Jouer à plusieurs », où chaque joueur suit la partie sur son propre téléphone. Un serveur (Node.js + Socket.IO, en WebSocket) fait autorité : il mélange, pioche et applique les règles, les téléphones n'envoient que leurs choix. On rejoint une partie avec son code, son lien ou son QR code.
 
-> Compatible PWA : installable sur l'écran d'accueil de votre téléphone, fonctionne hors-ligne après une première ouverture en ligne.
+👉 **[Flip 7 - GitHub Pages](https://mart1n-s.github.io/FliipSeven/#/)** : la version sur un seul téléphone, sans serveur.
+
+> Compatible PWA : installable sur l'écran d'accueil de votre téléphone. Le jeu sur un seul téléphone fonctionne hors-ligne après une première ouverture en ligne ; « Jouer à plusieurs » demande une connexion.
 
 ## 🎯 Principe du jeu
 
@@ -138,6 +139,8 @@ Puis ouvrir `http://localhost:3000/`. Le serveur se règle par variables d'envir
 | `DRAIN_TIMEOUT_MS`     | `570000`            | À l'arrêt, temps laissé aux parties en cours pour se terminer                           |
 | `STATIC_DIR`           | `/app/dist` (image) | Dossier de la page servie ; sans lui, le serveur ne sert que le jeu (Vite sert la page) |
 
+Avec `PUBLIC_ORIGIN`, le serveur refuse toute ouverture de connexion dont l'en-tête `Origin` n'est pas exactement cette adresse : il répond `400 {"code":4,"message":"Forbidden"}`. C'est voulu (une autre page ne peut pas ouvrir de connexion au nom d'un visiteur), mais une sonde manuelle sur `/socket.io/` doit donc envoyer `Origin: <PUBLIC_ORIGIN>`, sans quoi elle croira à une panne. Pour la santé du serveur, `/healthz` et `/readyz` suffisent.
+
 `MAX_ROOMS` et `MAX_PLAYERS_PER_ROOM` bornent aussi la mémoire : le serveur accepte au plus `MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2` connexions à la fois (chaque place deux fois : après une coupure réseau, l'ancienne connexion d'un téléphone reste ouverte quelques secondes pendant que la nouvelle arrive) et refuse les suivantes.
 
 ### Build de production
@@ -217,9 +220,19 @@ Le serveur multijoueur, lui, suit `main` en GitOps :
 - Une couleur par joueur selon sa place autour de la table, et un jeton « D » sur l'avatar du Donneur
 - Design responsive mobile-first
 
+### Jouer à plusieurs (version complète)
+
+- Chacun sur son téléphone, en temps réel (WebSocket), de 2 à 18 joueurs
+- Salle d'attente : code de 6 caractères (copiable d'un appui), lien d'invitation, QR code à scanner, exclusion d'un joueur avec changement de code
+- Retour à sa place après un rechargement ou une coupure réseau, depuis l'accueil
+- Seul le joueur concerné voit les boutons (piocher, s'arrêter, choisir qui reçoit une carte) ; les autres suivent la table et les animations en même temps
+- Minuteurs (30 s pour piocher ou s'arrêter, 20 s pour choisir une cible) : un temps écoulé ne profite jamais à l'absent, et un joueur parti trop longtemps est mis en pause
+- « Prêt » entre les manches, « Rejouer » en fin de partie avec le même code
+- Mise à jour du serveur sans couper les parties en cours
+
 ## 🔜 Futures versions
 
-- **Multijoueur en temps réel** – chaque joueur suit la partie sur son propre téléphone (WebSocket), sans avoir à se passer un seul appareil. En cours : la salle d'attente est prête (salle créée avec un code, lien d'invitation, exclusion avec changement de code, retour à sa place après un rechargement ou une coupure) ; le plateau de jeu en réseau arrive ensuite.
+- **Jouer contre des robots** – une partie sur un seul téléphone face à un ou plusieurs robots, qui ne connaissent que ce qui est visible sur la table.
 
 ## 📝 Licence
 
