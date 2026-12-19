@@ -12,6 +12,25 @@ Une adaptation web responsive du jeu de cartes **Flip 7** (créé par Eric Olsen
 
 > Compatible PWA : installable sur l'écran d'accueil de votre téléphone. Le jeu sur un seul téléphone et contre des robots fonctionne hors-ligne après une première ouverture en ligne ; « Jouer à plusieurs » demande une connexion.
 
+## 📸 Aperçu
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/apercu/01-accueil.png" alt="Écran d'accueil : sur un seul téléphone, contre des robots ou à plusieurs, chaque mode avec son icône et une phrase d'explication" width="200"><br><sub>Trois façons de jouer</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/02-robots.png" alt="Réglage d'une partie contre des robots : son pseudo et le nombre de robots, de 1 à 17" width="200"><br><sub>Contre des robots</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/03-partie.png" alt="La table en cours de manche : les cartes de chacun, les points de la manche et le total provisoire, les robots marqués d'une icône" width="200"><br><sub>La table pendant la manche</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/04-cible.png" alt="Choix du joueur qui reçoit une carte Trois à la suite, avec ses cartes, ses points de la manche et son total" width="200"><br><sub>Choisir qui reçoit la carte</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><img src="docs/apercu/05-animation.png" alt="Animation plein écran d'une élimination : deux 7, le joueur sort de la manche" width="200"><br><sub>Les moments forts en grand</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/06-decompte.png" alt="Décompte de fin de manche : mains finales, points gagnés et nouveaux totaux" width="200"><br><sub>Le décompte de la manche</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/07-podium.png" alt="Podium de fin de partie, puis Rejouer ou Retour à l'accueil" width="200"><br><sub>Le podium</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/08-salle.png" alt="Salle d'attente d'une partie à plusieurs : code de la salle à copier, lien à partager, QR code et joueurs" width="200"><br><sub>À plusieurs : la salle d'attente</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/apercu/09-ordinateur.png" alt="La table sur ordinateur, en thème clair : six joueurs sur deux colonnes, dont cinq robots" width="820"><br><sub>Sur ordinateur, en thème clair : la table sur deux colonnes</sub></p>
+
 ## 🎯 Principe du jeu
 
 Flip 7 est un jeu de **stop ou encore** : manche après manche, chacun collectionne des cartes pour marquer autant de points que leur valeur totale, mais doit savoir s'arrêter avant de recevoir un numéro qu'il possède déjà. Le premier à **200 points** déclenche la fin de la partie.
