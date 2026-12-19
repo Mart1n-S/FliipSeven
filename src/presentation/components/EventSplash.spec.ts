@@ -77,6 +77,17 @@ describe('EventSplash', () => {
     expect(wrapper.text()).toMatch(/1.*2.*3/s)
   })
 
+  it('shows the Stop card itself, as it is drawn, with its padlock', () => {
+    const wrapper = mount(EventSplash, {
+      props: { splash: { kind: 'stop', pseudo: 'Mo', points: 12 } },
+    })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('Carte Stop')
+    expect(wrapper.text()).toContain('Carte Stop')
+    expect(wrapper.text()).toContain('Mo sort de la manche et garde ses 12 points.')
+    expect(wrapper.text()).not.toMatch(/arrêté|STOP/)
+  })
+
   it('says how many points a player stopped with nothing keeps', () => {
     const wrapper = mount(EventSplash, {
       props: { splash: { kind: 'stop', pseudo: 'Mo', points: 0 } },
@@ -119,6 +130,28 @@ describe('EventSplash', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 
     expect(wrapper.emitted('done')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('online, lasts the time the server holds the game, and nobody can skip it', async () => {
+    const wrapper = mount(EventSplash, {
+      props: {
+        splash: { kind: 'stop', pseudo: 'Mo', points: 3 },
+        durationMs: 4000,
+        skippable: false,
+      },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('button[aria-label="Passer l\'animation"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/pour continuer/)
+    expect(wrapper.get('[data-testid="splash-countdown"]').attributes('style')).toContain('4000ms')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    vi.advanceTimersByTime(3999)
+    expect(wrapper.emitted('done')).toBeUndefined()
+
+    vi.advanceTimersByTime(1)
+    expect(wrapper.emitted('done')).toHaveLength(1)
     wrapper.unmount()
   })
 

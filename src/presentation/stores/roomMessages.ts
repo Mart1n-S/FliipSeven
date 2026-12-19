@@ -20,6 +20,7 @@ const ERROR_MESSAGES: Record<RequestError, string> = {
   UNKNOWN_MEMBER: "Ce joueur n'est plus dans la salle.",
   NOT_YOUR_TURN: "Ce n'est pas ton tour.",
   MOVE_NOT_ALLOWED: "Ce coup n'est plus possible : la table vient de changer.",
+  TOO_EARLY: "Un instant : l'animation n'est pas finie.",
 }
 
 const EXIT_MESSAGES: Record<ExitReason, string> = {

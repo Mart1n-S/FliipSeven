@@ -18,8 +18,10 @@ const props = withDefaults(
     nextDisabled?: boolean
     /** Online: who the next round still waits for. */
     waitingText?: string | null
+    /** Online: the seat of this phone's player, marked "(toi)". */
+    you?: number | null
   }>(),
-  { nextLabel: 'Manche suivante', nextDisabled: false, waitingText: null },
+  { nextLabel: 'Manche suivante', nextDisabled: false, waitingText: null, you: null },
 )
 
 defineEmits<{
@@ -83,7 +85,7 @@ const reasonText = computed<string | null>(() => {
     case 'bust':
       return `${reason.pseudo} a tiré un deuxième ${reason.duplicateValue} et sort de la manche. Plus personne en jeu : la manche s'arrête.`
     case 'frozen':
-      return `${reason.pseudo} a été arrêté par une carte Stop et garde ses points. Plus personne en jeu : la manche s'arrête.`
+      return `${reason.pseudo} a reçu une carte Stop et garde ses points. Plus personne en jeu : la manche s'arrête.`
     case 'deck-empty':
       return "Plus aucune carte à piocher (toutes sont en jeu) : chaque joueur garde ses points et la manche s'arrête."
     case 'all-stopped':
@@ -169,9 +171,12 @@ function isEmptyHand(hand: PlayerLine['hand']): boolean {
           <Avatar :pseudo="line.pseudo" :seat="line.seat" size="sm" />
           <div class="min-w-0 flex-1">
             <p class="flex items-center gap-1.5">
-              <span class="truncate text-[15px] font-semibold text-text-primary">{{
-                line.pseudo
-              }}</span>
+              <span class="truncate text-[15px] font-semibold text-text-primary"
+                >{{ line.pseudo
+                }}<span v-if="line.seat === you" class="font-normal text-text-tertiary">
+                  (toi)</span
+                ></span
+              >
               <StatusBadge v-if="line.status" :status="line.status" />
             </p>
             <p

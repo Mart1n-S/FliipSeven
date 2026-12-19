@@ -201,6 +201,10 @@ describe('OnlineGameView: playing', () => {
     }
 
     expect(wrapper.get('[data-testid="event-splash"]').attributes('data-kind')).toBe('bust')
+    // The same short animation for everyone, that nobody skips: Tom waits before drawing.
+    expect(wrapper.find('button[aria-label="Passer l\'animation"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="splash-countdown"]').attributes('style')).toContain('4000ms')
+    expect(wrapper.get('[data-testid="draw-button"]').attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 })
@@ -210,9 +214,10 @@ describe('OnlineGameView: choosing who receives a card', () => {
     const { wrapper } = await seated('Léa')
     await showChoice(1)
 
-    expect(wrapper.get('[data-testid="choosing"]').text()).toMatch(
-      /Tom\s*choisit qui reçoit la carte Stop/,
-    )
+    const choosing = wrapper.get('[data-testid="choosing"]')
+    expect(choosing.text()).toMatch(/Tom\s*choisit qui reçoit la carte Stop/)
+    expect(choosing.text()).toContain('sort de la manche et garde ses points')
+    expect(choosing.find('img').exists()).toBe(true)
     expect(wrapper.findAll('[data-testid="targetable"]')).toHaveLength(2)
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     wrapper.unmount()
@@ -223,6 +228,7 @@ describe('OnlineGameView: choosing who receives a card', () => {
     await showChoice(0)
 
     expect(wrapper.find('[data-testid="choosing"]').exists()).toBe(false)
+    expect(wrapper.get('[role="dialog"]').text()).toMatch(/Léa\s*\(toi\)/)
     const toTom = wrapper
       .findAll('[role="dialog"] button')
       .find((b) => b.attributes('aria-label')?.includes('Tom'))
@@ -234,6 +240,21 @@ describe('OnlineGameView: choosing who receives a card', () => {
   })
 })
 
+describe('OnlineGameView: Trois à la suite', () => {
+  it('shows on the row of the player receiving them how many cards are left', async () => {
+    const { wrapper } = await seated('Léa')
+    const update = updateTo(dealtSession(), 0)
+    const table = { ...update.game.table, forcedDraws: { targetIndex: 1, remaining: 1 } }
+    server.push.game({ ...update, game: { ...update.game, table } })
+    await flushPromises()
+
+    const counter = rows(wrapper)[1]!.get('[data-testid="forced-counter"]')
+    expect(counter.findAll('[data-filled="true"]')).toHaveLength(2)
+    expect(rows(wrapper)[0]!.find('[data-testid="forced-counter"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('OnlineGameView: between rounds and at the end', () => {
   it('says this player is ready, and who the next round waits for', async () => {
     const { wrapper } = await seated('Léa')
@@ -241,6 +262,7 @@ describe('OnlineGameView: between rounds and at the end', () => {
     await show(between)
 
     expect(wrapper.get('[data-testid="waiting-text"]').text()).toBe('On attend Tom.')
+    expect(wrapper.text()).toMatch(/Léa\s*\(toi\)/)
     await wrapper.get('[data-testid="next-round"]').trigger('click')
     await flushPromises()
     expect(server.events().at(-1)).toBe('game:ready')
@@ -290,6 +312,7 @@ describe('OnlineGameView: between rounds and at the end', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="replay"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="podium-you"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="replay-note"]').text()).toContain(
       "Léa peut ramener tout le monde en salle d'attente",
     )

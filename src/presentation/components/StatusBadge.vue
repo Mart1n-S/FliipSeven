@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
+import PadlockIcon from '@/presentation/components/PadlockIcon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -25,38 +26,43 @@ const TURN: BadgeStyle = {
   classes: 'bg-status-active/15 text-status-active-text',
 }
 
-/** Maps player status to its chip label and color. `null` means no badge. */
-const styleByStatus: Record<PlayerStatus, BadgeStyle | null> = {
+/**
+ * Maps a status to its chip. `null` means no chip: no badge for a player
+ * still in the round, and a ribbon instead for a Stop card or a doublon.
+ */
+const chipByStatus: Record<PlayerStatus, BadgeStyle | null> = {
   active: null,
+  // A voluntary stop: worded apart from the Stop card.
   stayed: {
-    label: 'Stop',
+    label: 'Points gardés',
     classes: 'bg-surface-overlay text-text-secondary',
   },
-  busted: {
-    label: 'Éliminé',
-    classes: 'bg-status-busted/15 text-status-busted-text',
-  },
-  // Stopped by a Stop action card (keeps the points, like `stayed`).
-  frozen: {
-    label: 'Arrêté',
-    classes: 'bg-status-frozen/15 text-status-frozen-text',
-  },
+  busted: null,
+  frozen: null,
   flip7: {
     label: 'Flip 7',
     classes: 'bg-status-flip7/20 text-status-flip7-text',
   },
 }
 
-const badge = computed(() =>
-  props.status === 'active' && props.isTurn ? TURN : styleByStatus[props.status],
+const chip = computed(() =>
+  props.status === 'active' && props.isTurn ? TURN : chipByStatus[props.status],
 )
 </script>
 
 <template>
+  <!-- Hit by a Stop card: the ribbon and the padlock of the card. -->
+  <span v-if="status === 'frozen'" class="ribbon ribbon-stop" data-testid="ribbon-stop">
+    <PadlockIcon class="h-[13px] w-[12px]" />
+    <span class="sr-only">Carte </span>Stop</span
+  >
+  <span v-else-if="status === 'busted'" class="ribbon ribbon-doublon" data-testid="ribbon-doublon"
+    >Doublon</span
+  >
   <span
-    v-if="badge"
+    v-else-if="chip"
     class="inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap"
-    :class="badge.classes"
-    >{{ badge.label }}</span
+    :class="chip.classes"
+    >{{ chip.label }}</span
   >
 </template>

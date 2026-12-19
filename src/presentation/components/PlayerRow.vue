@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { onClickOutside } from '@vueuse/core'
+import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import type { Player } from '@/domain/entities/Player'
 import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import { calculateRoundScore } from '@/domain/rules/score'
@@ -23,7 +24,17 @@ const props = defineProps<{
   away?: boolean
   /** Online: someone else is choosing, and this player may receive the card. */
   targetable?: boolean
+  /** Trois à la suite: the cards this player must still receive. */
+  forcedRemaining?: number | null
 }>()
+
+/** Cards of a Trois à la suite. */
+const FORCED_TOTAL = 3
+
+/** The Trois à la suite cards already received, out of {@link FORCED_TOTAL}. */
+const forcedReceived = computed(() =>
+  Math.max(0, FORCED_TOTAL - Math.min(props.forcedRemaining ?? 0, FORCED_TOTAL)),
+)
 
 /** Points of the round so far: the big number of the row. */
 const roundScore = computed(() => (props.state ? calculateRoundScore(props.state).total : 0))
@@ -36,6 +47,43 @@ const roundScore = computed(() => (props.state ? calculateRoundScore(props.state
 const provisionalTotal = computed(() => props.player.totalScore + roundScore.value)
 
 const isBusted = computed(() => props.state?.status === 'busted')
+const isFrozen = computed(() => props.state?.status === 'frozen')
+
+/** On a doublon: the two cards of the same number. */
+const duplicateIds = computed<ReadonlySet<CardId>>(() => {
+  const state = props.state
+  if (state === null || state.status !== 'busted') return new Set()
+  const count = new Map<number, number>()
+  for (const card of state.numberCards) count.set(card.value, (count.get(card.value) ?? 0) + 1)
+  return new Set(state.numberCards.filter((c) => (count.get(c.value) ?? 0) > 1).map((c) => c.id))
+})
+
+/** The second copy, the card that eliminated the player: it is drawn torn. */
+const bustCardId = computed<CardId | null>(() => {
+  const duplicates = (props.state?.numberCards ?? []).filter((c) => duplicateIds.value.has(c.id))
+  return duplicates.at(-1)?.id ?? null
+})
+
+/** The two halves of the torn card, along the same jagged line. */
+const TEAR_LEFT = {
+  clipPath: 'polygon(0 0, 52% 0, 46% 17%, 56% 33%, 45% 50%, 55% 67%, 46% 84%, 52% 100%, 0 100%)',
+  transform: 'translateX(-2px) rotate(-5deg)',
+}
+const TEAR_RIGHT = {
+  clipPath:
+    'polygon(52% 0, 100% 0, 100% 100%, 52% 100%, 46% 84%, 55% 67%, 45% 50%, 56% 33%, 46% 17%)',
+  transform: 'translateX(3px) rotate(6deg)',
+}
+
+/**
+ * Cards of a player out of the round: on a doublon the two identical cards
+ * stand out in red and the rest fades; after a Stop card they dim a little.
+ */
+function cardClass(id: CardId): string {
+  if (isBusted.value) return duplicateIds.value.has(id) ? 'ring-2 ring-status-busted' : 'opacity-45'
+  if (isFrozen.value) return 'opacity-80'
+  return ''
+}
 
 /** Tinted only for the seat to watch and the Flip 7; an eliminated player fades. */
 const scoreColor = computed(() => {
@@ -47,15 +95,31 @@ const scoreColor = computed(() => {
 
 /**
  * Container styling: a mint ring on the seat whose turn it is, a gold ring
- * on a Flip 7, and an eliminated player fades back.
+ * on a Flip 7, the light blue of the Stop card, a red tint on a doublon.
  */
 const containerClass = computed(() => {
-  if (props.targetable) return 'ring-2 ring-accent-info shadow-lg shadow-accent-info/15'
+  if (props.targetable) return 'target-pulse'
+  if (props.forcedRemaining) return 'ring-2 ring-accent-three shadow-lg shadow-accent-three/20'
   if (props.isActive) return 'ring-2 ring-status-active shadow-lg shadow-status-active/15'
   if (props.state?.status === 'flip7') return 'ring-2 ring-status-flip7'
-  if (isBusted.value) return 'ring-1 ring-surface-border opacity-60'
+  if (isFrozen.value) return 'row-stop ring-1 ring-status-frozen/60'
+  if (isBusted.value) return 'row-doublon ring-1 ring-status-busted/35'
   return 'ring-1 ring-surface-border'
 })
+
+/** The "D" of the dealer, explained on a tap (it closes by itself). */
+const dealerHelp = ref(false)
+const dealerButton = useTemplateRef<HTMLElement>('dealerButton')
+let dealerHelpTimer: ReturnType<typeof setTimeout> | undefined
+
+function toggleDealerHelp(): void {
+  dealerHelp.value = !dealerHelp.value
+  clearTimeout(dealerHelpTimer)
+  if (dealerHelp.value) dealerHelpTimer = setTimeout(() => (dealerHelp.value = false), 6000)
+}
+
+onClickOutside(dealerButton, () => (dealerHelp.value = false))
+onBeforeUnmount(() => clearTimeout(dealerHelpTimer))
 
 const isEmpty = computed(
   () =>
@@ -68,19 +132,30 @@ const isEmpty = computed(
 
 <template>
   <article
-    class="rounded-2xl bg-surface-raised px-3 py-2.5 transition-shadow duration-200 lg:px-3.5 lg:py-3"
+    class="relative rounded-2xl bg-surface-raised px-3 py-2.5 transition-shadow duration-200 lg:px-3.5 lg:py-3"
     :class="containerClass"
     :aria-current="isActive ? 'true' : undefined"
   >
     <div class="flex items-center gap-2.5 lg:gap-3">
-      <Avatar :pseudo="player.pseudo" :seat="seat" :dealer="isDealer" size="md" />
+      <button
+        v-if="isDealer"
+        ref="dealerButton"
+        type="button"
+        class="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-accent-info focus-visible:outline-none"
+        :aria-expanded="dealerHelp"
+        aria-label="D : cette personne distribue les cartes. Afficher l'explication"
+        data-testid="dealer-help-button"
+        @click="toggleDealerHelp"
+      >
+        <Avatar :pseudo="player.pseudo" :seat="seat" dealer size="md" />
+      </button>
+      <Avatar v-else :pseudo="player.pseudo" :seat="seat" size="md" />
 
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="truncate text-[15px] font-semibold text-text-primary lg:text-base">
           {{ player.pseudo }}
           <span v-if="isYou" class="font-normal text-text-tertiary">(toi)</span>
         </span>
-        <span v-if="isDealer" class="sr-only">(donneur)</span>
         <span v-if="targetable" class="sr-only" data-testid="targetable"
           >(peut recevoir la carte)</span
         >
@@ -90,7 +165,26 @@ const isEmpty = computed(
           data-testid="away"
           >Déconnecté</span
         >
-        <StatusBadge v-if="state" :status="state.status" :is-turn="isActive" />
+        <span
+          v-if="forcedRemaining"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-three/15 py-0.5 pr-2 pl-2 text-xs font-semibold whitespace-nowrap text-accent-three-text"
+          data-testid="forced-counter"
+        >
+          <span class="sr-only"
+            >Trois à la suite : encore {{ forcedRemaining }}
+            {{ forcedRemaining > 1 ? 'cartes' : 'carte' }} à recevoir</span
+          >
+          <span aria-hidden="true">3 à la suite</span>
+          <span
+            v-for="slot in FORCED_TOTAL"
+            :key="slot"
+            class="size-2 rounded-full"
+            :class="slot <= forcedReceived ? 'bg-accent-three' : 'ring-1 ring-accent-three/70'"
+            :data-filled="slot <= forcedReceived"
+            aria-hidden="true"
+          />
+        </span>
+        <StatusBadge v-else-if="state" :status="state.status" :is-turn="isActive" />
       </div>
 
       <!-- The round score, big; under it the provisional game total, spelled out. -->
@@ -119,21 +213,43 @@ const isEmpty = computed(
       </span>
     </div>
 
+    <p
+      v-if="dealerHelp"
+      class="absolute top-[52px] left-2 z-10 w-60 rounded-xl bg-text-primary px-3 py-2 text-[13px] leading-snug text-surface-raised shadow-lg lg:top-[58px]"
+      role="status"
+      data-testid="dealer-help"
+    >
+      <strong>D</strong> : cette personne distribue les cartes. La manche commence par la personne
+      d'après.
+    </p>
+
     <!-- Cards, aligned under the pseudo: numbers, then bonus, then Seconde Chance. -->
     <div
       v-if="state && !isEmpty"
       class="mt-2 flex flex-wrap items-center gap-1 pl-[46px] lg:mt-2.5 lg:gap-1.5 lg:pl-[52px]"
     >
-      <CardView
+      <span
         v-for="card in state.numberCards"
         :key="card.id"
-        :card="card"
-        size="sm"
-        :highlight="card.id === highlightedCardId"
-      />
+        class="relative inline-flex rounded-md lg:rounded-lg"
+        :class="cardClass(card.id)"
+        :data-duplicate="duplicateIds.has(card.id) || undefined"
+        data-testid="number-slot"
+      >
+        <template v-if="card.id === bustCardId">
+          <span :style="TEAR_LEFT" data-testid="torn-card"
+            ><CardView :card="card" size="sm"
+          /></span>
+          <span class="absolute inset-0" :style="TEAR_RIGHT" aria-hidden="true">
+            <CardView :card="card" size="sm" />
+          </span>
+        </template>
+        <CardView v-else :card="card" size="sm" :highlight="card.id === highlightedCardId" />
+      </span>
       <CardView
         v-for="card in state.modifiers"
         :key="card.id"
+        :class="cardClass(card.id)"
         :card="card"
         size="sm"
         :highlight="card.id === highlightedCardId"

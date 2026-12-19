@@ -17,7 +17,7 @@ const ACTION_LABEL = {
   'second-chance': 'Seconde Chance',
 } as const
 
-type Icon = 'cross' | 'star' | 'stop' | 'heart' | 'three' | 'flag' | 'empty'
+type Icon = 'cross' | 'star' | 'padlock' | 'heart' | 'three' | 'flag' | 'empty'
 
 /**
  * Per-kind banner data: a short headline, one line of detail, the tint
@@ -35,7 +35,8 @@ interface BannerStyle {
 
 const RED = { tint: 'bg-status-busted/12', tile: 'bg-status-busted text-white' }
 const GOLD = { tint: 'bg-status-flip7/18', tile: 'bg-status-flip7 text-text-inverse' }
-const ORANGE = { tint: 'bg-status-frozen/14', tile: 'bg-status-frozen text-text-inverse' }
+/** The light blue of the Stop card. */
+const STOP_BLUE = { tint: 'bg-status-frozen/16', tile: 'bg-status-frozen text-text-inverse' }
 const ROSE = { tint: 'bg-accent-second/14', tile: 'bg-accent-second text-text-inverse' }
 const VIOLET = { tint: 'bg-accent-three/14', tile: 'bg-accent-three text-white' }
 const BLUE = { tint: 'bg-accent-info/12', tile: 'bg-accent-info text-white' }
@@ -59,10 +60,10 @@ const style = computed<BannerStyle>(() => {
       }
     case 'frozen':
       return {
-        headline: `${e.playerPseudo} est arrêté`,
+        headline: `Carte Stop pour ${e.playerPseudo}`,
         sub: 'Sort de la manche et garde ses points.',
-        icon: 'stop',
-        ...ORANGE,
+        icon: 'padlock',
+        ...STOP_BLUE,
       }
     case 'second-chance-save':
       return {
@@ -73,8 +74,9 @@ const style = computed<BannerStyle>(() => {
       }
     case 'action-drawn': {
       const action = e.card.action
-      const tone = action === 'freeze' ? ORANGE : action === 'flip-three' ? VIOLET : ROSE
-      const icon: Icon = action === 'freeze' ? 'stop' : action === 'flip-three' ? 'three' : 'heart'
+      const tone = action === 'freeze' ? STOP_BLUE : action === 'flip-three' ? VIOLET : ROSE
+      const icon: Icon =
+        action === 'freeze' ? 'padlock' : action === 'flip-three' ? 'three' : 'heart'
       return {
         headline: `${e.playerPseudo} pioche la carte ${ACTION_LABEL[action]}`,
         sub: 'En attente du choix du joueur visé.',
@@ -135,9 +137,9 @@ const style = computed<BannerStyle>(() => {
           v-else-if="style.icon === 'star'"
           d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
         />
-        <template v-else-if="style.icon === 'stop'">
-          <path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z" />
-          <path d="M8 12h8" />
+        <template v-else-if="style.icon === 'padlock'">
+          <rect x="5" y="11" width="14" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
         </template>
         <path
           v-else-if="style.icon === 'heart'"

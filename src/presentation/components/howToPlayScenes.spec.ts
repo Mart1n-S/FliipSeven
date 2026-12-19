@@ -48,10 +48,10 @@ describe('Comment jouer: the examples', () => {
 
   it('ends each one-player example on the score its outcome announces', () => {
     const expected: Record<string, [number, string]> = {
-      draw: [16, 'Stop : 16 points gardés'],
+      draw: [16, 'Points gardés : 16'],
       bust: [0, 'Éliminé : 0 point'],
       flip7: [52, 'Flip 7 : 37 + 15 = 52'],
-      bonus: [36, 'Stop : 16 × 2 + 4 = 36'],
+      bonus: [36, 'Points gardés : 16 × 2 + 4 = 36'],
       'second-chance': [14, 'Sauvé : reste en jeu avec 14 points'],
     }
     for (const [id, [score, text]] of Object.entries(expected)) {

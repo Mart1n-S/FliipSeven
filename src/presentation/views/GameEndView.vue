@@ -12,8 +12,10 @@ const props = withDefaults(
     canReplay?: boolean
     /** Shown instead of the replay button when it is not there. */
     replayNote?: string | null
+    /** Online: the seat of this phone's player, marked "(toi)". */
+    you?: number | null
   }>(),
-  { canReplay: true, replayNote: null },
+  { canReplay: true, replayNote: null, you: null },
 )
 
 defineEmits<{
@@ -57,7 +59,7 @@ function rankLabel(rank: number): string {
 const STEPS = [
   { height: 'h-28 lg:h-36', tone: 'bg-status-flip7', delay: 1.05 },
   { height: 'h-20 lg:h-26', tone: 'bg-status-stayed', delay: 0.6 },
-  { height: 'h-14 lg:h-18', tone: 'bg-status-frozen', delay: 0.25 },
+  { height: 'h-14 lg:h-18', tone: 'bg-podium-bronze', delay: 0.25 },
 ] as const
 
 /** Podium shown left to right as 2nd, 1st, 3rd (fewer steps with 2 players). */
@@ -154,6 +156,12 @@ const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
             >{{ step.player.pseudo }}</span
           >
           <span
+            v-if="seatOf(step.player) === you"
+            class="-mt-0.5 text-xs text-text-tertiary"
+            data-testid="podium-you"
+            >(toi)</span
+          >
+          <span
             class="font-display text-2xl leading-none font-extrabold text-text-primary tabular-nums lg:text-3xl"
             >{{ step.player.totalScore }}</span
           >
@@ -189,9 +197,12 @@ const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
           {{ competitionRank(player) + 1 }}
         </span>
         <Avatar :pseudo="player.pseudo" :seat="seatOf(player)" size="sm" />
-        <span class="min-w-0 flex-1 truncate text-[15px] font-semibold text-text-primary">{{
-          player.pseudo
-        }}</span>
+        <span class="min-w-0 flex-1 truncate text-[15px] font-semibold text-text-primary"
+          >{{ player.pseudo
+          }}<span v-if="seatOf(player) === you" class="font-normal text-text-tertiary">
+            (toi)</span
+          ></span
+        >
         <span
           class="shrink-0 font-display text-[26px] leading-none font-extrabold text-text-primary tabular-nums"
         >

@@ -64,7 +64,7 @@ describe('RoundEndView', () => {
     })
 
     expect(wrapper.text()).toContain('+10 cette manche')
-    expect(wrapper.text()).toContain('Arrêté')
+    expect(wrapper.text()).toContain('Carte Stop')
     expect(wrapper.text()).toContain('garde ses points')
     expect(wrapper.text()).not.toMatch(/gelé/i)
   })

@@ -201,6 +201,9 @@ function quit() {
         "
         :is-dealer="game.dealerIndex === index"
         :highlighted-card-id="lastDrawnCardId"
+        :forced-remaining="
+          game.forcedDraws?.targetIndex === index ? game.forcedDraws.remaining : null
+        "
       />
     </section>
 

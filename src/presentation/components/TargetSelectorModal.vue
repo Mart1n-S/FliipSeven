@@ -70,7 +70,8 @@ function provisional(choice: TargetChoice): number {
 
 /** Screen readers get the scores in words instead of bare numbers. */
 function ariaLabel(choice: TargetChoice): string {
-  const who = choice.isOrigin ? `${choice.pseudo} (a pioché la carte)` : choice.pseudo
+  const name = choice.isYou ? `${choice.pseudo} (toi)` : choice.pseudo
+  const who = choice.isOrigin ? `${name} (a pioché la carte)` : name
   const sc = choice.hand.secondChance ? ', a une Seconde Chance' : ''
   return (
     `${who} : ${points(choice.roundScore)} cette manche, ` +
@@ -133,9 +134,12 @@ function ariaLabel(choice: TargetChoice): string {
             <Avatar :pseudo="choice.pseudo" :seat="choice.index" size="sm" class="self-start" />
             <span class="min-w-0 flex-1">
               <span class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span class="max-w-full truncate text-[15px] font-semibold text-text-primary">{{
-                  choice.pseudo
-                }}</span>
+                <span class="max-w-full truncate text-[15px] font-semibold text-text-primary"
+                  >{{ choice.pseudo
+                  }}<span v-if="choice.isYou" class="font-normal text-text-tertiary">
+                    (toi)</span
+                  ></span
+                >
                 <span
                   v-if="choice.isOrigin"
                   class="shrink-0 rounded-full bg-surface-overlay px-2 py-0.5 text-[11px] font-semibold text-text-secondary"

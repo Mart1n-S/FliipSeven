@@ -8,7 +8,7 @@ import type {
   GameUpdate,
   ServerToClientEvents,
 } from '@/infrastructure/multiplayer/protocol'
-import { autoStepDelay, DEFAULT_PACING, type Move, type Pacing } from '../game/table'
+import { autoStepDelay, DEFAULT_PACING, isBigMoment, type Move, type Pacing } from '../game/table'
 import type { Logger } from '../log'
 import type { Member, Room, RoomRegistry } from '../rooms/RoomRegistry'
 import { clientIp } from './clientIp'
@@ -153,6 +153,8 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
     const entries = history.slice(sent)
     io.to(room.id).emit('game:state', { game, from: sent, entries })
     journalSent.set(room.id, history.length)
+    // Everyone watches the animation before anyone plays on.
+    if (entries.some(isBigMoment)) registry.holdMoves(room.id, pacing.highlightMs)
     if (game.table.phase === 'finished')
       logger.info('game finished', { rounds: game.table.roundNumber })
     planStep(room, entries)

@@ -44,6 +44,8 @@ export interface Room {
   seats: (string | null)[]
   /** Between rounds: the members ready for the next round. */
   readonly ready: Set<string>
+  /** Until when (ms) the players wait for the animation of a big moment. */
+  movesHeldUntil: number
   /** Since when nobody is connected (ms), `null` while someone is. */
   emptySince: number | null
 }
@@ -138,6 +140,7 @@ export class RoomRegistry {
       session: null,
       seats: [],
       ready: new Set(),
+      movesHeldUntil: 0,
       emptySince: null,
     }
     this.rooms.set(room.id, room)
@@ -225,6 +228,7 @@ export class RoomRegistry {
     )
     room.seats = room.members.map((m) => m.id)
     room.ready.clear()
+    room.movesHeldUntil = 0
     room.phase = 'playing'
     return ok(room)
   }
@@ -234,10 +238,17 @@ export class RoomRegistry {
     const found = this.requireSeat(roomId, memberId)
     if (!found.ok) return fail(found.error)
     const { room, session, seat } = found.value
+    if (this.now() < room.movesHeldUntil) return fail('TOO_EARLY')
     const result = playMove({ ...deps, now: this.isoNow }, session, seat, move)
     if (!result.ok) return fail(result.error)
     room.session = result.session
     return ok(room)
+  }
+
+  /** A big moment is playing on the phones: no move for `ms`. */
+  holdMoves(roomId: string, ms: number): void {
+    const room = this.rooms.get(roomId)
+    if (room !== undefined) room.movesHeldUntil = this.now() + ms
   }
 
   /**

@@ -246,6 +246,20 @@ describe('RoomRegistry: playing', () => {
     })
   })
 
+  it('holds every move while the animation of a big moment plays', () => {
+    const { room } = startedGame('Tom')
+    const active = activeMember(room)
+
+    registry.holdMoves(room.id, 4000)
+    clock += 3999
+    expect(registry.play(room.id, active, { kind: 'stay' }, { random: zero })).toEqual({
+      ok: false,
+      error: 'TOO_EARLY',
+    })
+    clock += 1
+    value(registry.play(room.id, active, { kind: 'stay' }, { random: zero }))
+  })
+
   it('starts the next round once every connected player is ready', () => {
     const { room, host, members } = startedGame('Tom', 'Inès')
     finishRound(room)
