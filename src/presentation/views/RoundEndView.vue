@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { GameState } from '@/domain/entities/GameState'
+import type { VisibleGame } from '@/domain/entities/GameState'
 import { getLeaders, isTieBreakRound } from '@/domain/rules/game'
 import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
 import Avatar from '@/presentation/components/Avatar.vue'
@@ -8,11 +8,19 @@ import CardView from '@/presentation/components/CardView.vue'
 import StatusBadge from '@/presentation/components/StatusBadge.vue'
 import type { RoundEndSummary } from '@/presentation/stores/gameStore'
 
-const props = defineProps<{
-  game: GameState
-  roundScores: readonly number[] | null
-  roundEnd: RoundEndSummary | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    game: VisibleGame
+    roundScores: readonly number[] | null
+    roundEnd: RoundEndSummary | null
+    /** Label of the button (online: each player says they are ready). */
+    nextLabel?: string
+    nextDisabled?: boolean
+    /** Online: who the next round still waits for. */
+    waitingText?: string | null
+  }>(),
+  { nextLabel: 'Manche suivante', nextDisabled: false, waitingText: null },
+)
 
 defineEmits<{
   next: []
@@ -202,13 +210,25 @@ function isEmptyHand(hand: PlayerLine['hand']): boolean {
     <div
       class="sticky bottom-0 -mx-4 mt-auto flex justify-center bg-linear-to-t from-surface-base from-60% to-transparent px-4 pt-6 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
-      <button
-        type="button"
-        class="h-13 w-full rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] md:h-14 md:w-auto md:min-w-72 md:px-12 md:text-lg"
-        @click="$emit('next')"
-      >
-        Manche suivante
-      </button>
+      <div class="flex w-full flex-col items-center gap-2">
+        <p
+          v-if="waitingText"
+          class="text-center text-[13px] text-text-secondary"
+          role="status"
+          data-testid="waiting-text"
+        >
+          {{ waitingText }}
+        </p>
+        <button
+          type="button"
+          class="h-13 w-full rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none md:h-14 md:w-auto md:min-w-72 md:px-12 md:text-lg"
+          :disabled="nextDisabled"
+          data-testid="next-round"
+          @click="$emit('next')"
+        >
+          {{ nextLabel }}
+        </button>
+      </div>
     </div>
   </section>
 </template>

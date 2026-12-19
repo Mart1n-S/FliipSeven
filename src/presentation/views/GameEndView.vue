@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { GameState } from '@/domain/entities/GameState'
+import type { VisibleGame } from '@/domain/entities/GameState'
 import type { Player } from '@/domain/entities/Player'
 import { getStandings, getWinner, WIN_THRESHOLD } from '@/domain/rules/game'
 import Avatar from '@/presentation/components/Avatar.vue'
 
-const props = defineProps<{
-  game: GameState
-}>()
+const props = withDefaults(
+  defineProps<{
+    game: VisibleGame
+    /** Online, only the host brings everyone back to the waiting room. */
+    canReplay?: boolean
+    /** Shown instead of the replay button when it is not there. */
+    replayNote?: string | null
+  }>(),
+  { canReplay: true, replayNote: null },
+)
 
 defineEmits<{
   /** Start a new game with the same players. */
@@ -198,12 +205,21 @@ const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
       style="animation: fx-rise 0.4s ease-out 2.1s both"
     >
       <button
+        v-if="canReplay"
         type="button"
         class="h-13 w-full rounded-2xl bg-status-active px-6 text-base font-bold text-text-inverse shadow-lg shadow-status-active/30 transition hover:brightness-105 active:scale-[0.98] md:h-14 md:w-auto md:min-w-64 md:px-12 md:text-lg"
+        data-testid="replay"
         @click="$emit('replay')"
       >
         Rejouer
       </button>
+      <p
+        v-else-if="replayNote"
+        class="text-center text-[13px] text-text-secondary md:self-center"
+        data-testid="replay-note"
+      >
+        {{ replayNote }}
+      </p>
       <button
         type="button"
         class="h-12 w-full rounded-2xl bg-surface-raised px-6 text-base font-semibold text-text-primary ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] md:h-14 md:w-auto md:px-8"

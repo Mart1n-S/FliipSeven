@@ -2,7 +2,18 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { browserMultiplayerStorage } from '@/infrastructure/multiplayer/seatStorage'
 import { useRoomStore, setRoomStoreDeps } from '@/presentation/stores/roomStore'
-import { fakeServer, LEA, roomWith, seatOf, TOM } from '@/presentation/stores/roomStore.fakes'
+import type { FreezeCard } from '@/domain/entities/Card'
+import { createCardId } from '@/domain/value-objects/CardId'
+import {
+  dealtSession,
+  drawn,
+  fakeServer,
+  LEA,
+  roomWith,
+  seatOf,
+  TOM,
+  updateTo,
+} from '@/presentation/stores/roomStore.fakes'
 
 let server: ReturnType<typeof fakeServer>
 const storage = browserMultiplayerStorage()
@@ -275,3 +286,135 @@ describe('room store: leaving', () => {
     expect(store.draining).toBe(true)
   })
 })
+
+describe('room store: playing', () => {
+  const playing = roomWith([LEA, TOM], { phase: 'playing' })
+
+  it('rebuilds the journal from the entries the server sends', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    const dealt = dealtSession()
+    const next = drawn(dealt)
+
+    server.push.game(updateTo(dealt, 0))
+    server.push.game(updateTo(next, dealt.history.length))
+
+    expect(store.history).toEqual(next.history)
+    expect(store.game?.table.round).toEqual(next.game.round)
+    expect(store.game?.deckSize).toBe(next.game.deck.length)
+  })
+
+  it('asks for the whole game when it missed entries', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    const dealt = dealtSession()
+    const later = drawn(drawn(dealt))
+    server.answer = (event) =>
+      event === 'game:sync' ? { ok: true, data: updateTo(later, 0) } : undefined
+
+    server.push.game(updateTo(dealt, 0))
+    server.push.game(updateTo(later, dealt.history.length + 1))
+    await flush()
+
+    expect(server.events()).toContain('game:sync')
+    expect(store.history).toEqual(later.history)
+    expect(store.game?.table.round).toEqual(later.game.round)
+  })
+
+  it('tells when it is this player who must draw or stay', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    const dealt = dealtSession()
+
+    server.push.game(updateTo(dealt, 0))
+    expect(store.mySeat).toBe(0)
+    expect(store.turn).toEqual({ kind: 'decide', seat: 1 })
+    expect(store.myTurn).toBe(false)
+
+    server.push.game(updateTo(drawn(dealt), dealt.history.length))
+    expect(store.myTurn).toBe(true)
+  })
+
+  it('tells when it is this player who must choose who receives a card', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    const dealt = dealtSession()
+    const freeze: FreezeCard = {
+      id: createCardId('action-freeze-test'),
+      kind: 'action',
+      action: 'freeze',
+    }
+    const update = updateTo(dealt, 0)
+
+    server.push.game({
+      ...update,
+      game: {
+        ...update.game,
+        table: { ...update.game.table, pendingAction: { card: freeze, originIndex: 0 } },
+      },
+    })
+
+    expect(store.turn).toEqual({ kind: 'choose', seat: 0, targets: [0, 1] })
+    expect(store.myChoice).toBe(true)
+    expect(store.myTurn).toBe(false)
+  })
+
+  it('knows whether this player is ready for the next round', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+
+    server.push.game(updateTo(dealtSession(), 0, { ready: [TOM.id] }))
+    expect(store.amReady).toBe(false)
+    server.push.game(updateTo(dealtSession(), 0, { ready: [TOM.id, LEA.id] }))
+    expect(store.amReady).toBe(true)
+  })
+
+  it('sends the moves of the seat it holds', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+
+    await store.draw()
+    await store.stay()
+    await store.resolve(1)
+    await store.ready()
+    await store.replay()
+
+    expect(server.sent.slice(1)).toEqual([
+      { event: 'game:draw', payload: {} },
+      { event: 'game:stay', payload: {} },
+      { event: 'game:resolve', payload: { target: 1 } },
+      { event: 'game:ready', payload: {} },
+      { event: 'game:replay', payload: {} },
+    ])
+  })
+
+  it('passes a refused move on', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    server.answer = () => ({ ok: false, error: 'NOT_YOUR_TURN' })
+
+    expect(await store.draw()).toEqual({ ok: false, error: 'NOT_YOUR_TURN' })
+  })
+
+  it('forgets the game back in the waiting room, and when leaving the room', async () => {
+    const store = useRoomStore()
+    await store.create('Léa')
+    server.push.state(playing)
+    server.push.game(updateTo(dealtSession(), 0))
+
+    server.push.state(roomWith([LEA, TOM]))
+    expect(store.game).toBeNull()
+    expect(store.history).toEqual([])
+
+    server.push.state(playing)
+    server.push.game(updateTo(dealtSession(), 0))
+    await store.leave()
+    expect(store.game).toBeNull()
+    expect(store.history).toEqual([])
+  })
+})
+
+/** Let the store's pending requests answer. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}

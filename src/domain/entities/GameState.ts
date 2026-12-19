@@ -46,6 +46,14 @@ export interface ForcedDrawsContext {
  * what makes the domain safe to feed into Pinia, easy to persist, and
  * trivial to time-travel for debugging.
  */
+/**
+ * The game as its players see it on the table: everything but the cards
+ * of the deck and of the discard pile (online, their order stays on the
+ * server). Whatever only reads the table takes this, so it works for
+ * both a solo game and an online one.
+ */
+export type VisibleGame = Omit<GameState, 'deck' | 'discard'>
+
 export interface GameState {
   readonly players: readonly Player[]
   /** Index of the current dealer inside `players`. Rotates left (+1) each round. */

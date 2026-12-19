@@ -17,6 +17,12 @@ const props = defineProps<{
   isDealer: boolean
   /** When set, the matching card on the row plays the flash-in animation. */
   highlightedCardId?: CardId | null
+  /** Online: this phone's own row. */
+  isYou?: boolean
+  /** Online: the player has lost their connection. */
+  away?: boolean
+  /** Online: someone else is choosing, and this player may receive the card. */
+  targetable?: boolean
 }>()
 
 /** Points of the round so far: the big number of the row. */
@@ -44,6 +50,7 @@ const scoreColor = computed(() => {
  * on a Flip 7, and an eliminated player fades back.
  */
 const containerClass = computed(() => {
+  if (props.targetable) return 'ring-2 ring-accent-info shadow-lg shadow-accent-info/15'
   if (props.isActive) return 'ring-2 ring-status-active shadow-lg shadow-status-active/15'
   if (props.state?.status === 'flip7') return 'ring-2 ring-status-flip7'
   if (isBusted.value) return 'ring-1 ring-surface-border opacity-60'
@@ -71,8 +78,18 @@ const isEmpty = computed(
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="truncate text-[15px] font-semibold text-text-primary lg:text-base">
           {{ player.pseudo }}
+          <span v-if="isYou" class="font-normal text-text-tertiary">(toi)</span>
         </span>
         <span v-if="isDealer" class="sr-only">(donneur)</span>
+        <span v-if="targetable" class="sr-only" data-testid="targetable"
+          >(peut recevoir la carte)</span
+        >
+        <span
+          v-if="away"
+          class="shrink-0 text-[12px] font-semibold text-status-busted-text"
+          data-testid="away"
+          >Déconnecté</span
+        >
         <StatusBadge v-if="state" :status="state.status" :is-turn="isActive" />
       </div>
 

@@ -3,7 +3,7 @@
 // against the real server.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
-import type { ClosedReason, PublicRoom } from '@/infrastructure/multiplayer/protocol'
+import type { ClosedReason, GameUpdate, PublicRoom } from '@/infrastructure/multiplayer/protocol'
 import {
   connectToRoomServer,
   type RoomConnection,
@@ -18,7 +18,11 @@ let server: Flip7Server | null = null
 const connections: RoomConnection[] = []
 
 async function start(deps: ServerDeps = {}): Promise<string> {
-  server = createFlip7Server(loadConfig({}), { random: zero, ...deps })
+  server = createFlip7Server(loadConfig({}), {
+    random: zero,
+    pacing: { dealMs: 0, forcedDrawMs: 0, resolveMs: 0, highlightMs: 0 },
+    ...deps,
+  })
   const port = await server.listen(0)
   return `http://localhost:${port}`
 }
@@ -27,12 +31,14 @@ async function start(deps: ServerDeps = {}): Promise<string> {
 function phone(url: string) {
   const seen = {
     states: [] as PublicRoom[],
+    games: [] as GameUpdate[],
     closed: [] as ClosedReason[],
     status: [] as string[],
     draining: 0,
   }
   const listeners: RoomConnectionListeners = {
     state: (room) => seen.states.push(room),
+    game: (update) => seen.games.push(update),
     closed: (reason) => seen.closed.push(reason),
     draining: () => (seen.draining += 1),
     status: (status) => seen.status.push(status),
@@ -81,6 +87,24 @@ describe('phone connection', () => {
     expect(kicked).toEqual({ ok: true, data: null })
     await until(() => tom.seen.closed.length === 1)
     expect(tom.seen.closed).toEqual(['kicked'])
+  })
+
+  it('hears the game the server deals', async () => {
+    const url = await start()
+    const lea = phone(url)
+    const tom = phone(url)
+    const created = await lea.connection.request('room:create', { pseudo: 'Léa' })
+    if (!created.ok) throw new Error(created.error)
+    await tom.connection.request('room:join', { code: created.data.room.code, pseudo: 'Tom' })
+
+    expect(await lea.connection.request('room:start', {})).toEqual({ ok: true, data: null })
+    await until(() => tom.seen.games.some((u) => u.game.table.dealQueue === null))
+    expect(tom.seen.games[0]?.from).toBe(0)
+    expect(tom.seen.games.at(-1)?.game.table.players.map((p) => p.pseudo)).toEqual(['Léa', 'Tom'])
+
+    const synced = await tom.connection.request('game:sync', {})
+    if (!synced.ok) throw new Error(synced.error)
+    expect(synced.data.from).toBe(0)
   })
 
   it("hands the server's refusals over as they are", async () => {

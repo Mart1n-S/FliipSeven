@@ -1,10 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
+import { currentTurn, type Turn } from '@/application/session/turn'
+import type { HistoryEntry } from '@/application/session/journal'
 import { MIN_PLAYERS } from '@/domain/rules/game'
 import type {
   ClosedReason,
   Credentials,
+  GameUpdate,
   JoinResult,
+  PublicGame,
   PublicMember,
   PublicRoom,
 } from '@/infrastructure/multiplayer/protocol'
@@ -45,6 +49,7 @@ export function setRoomStoreDeps(deps: Partial<RoomStoreDeps>): void {
 }
 
 const DONE: Reply<null> = { ok: true, data: null }
+const NO_TURN: Turn = { kind: 'none' }
 
 /**
  * This phone's view of its multiplayer room.
@@ -54,6 +59,9 @@ const DONE: Reply<null> = { ok: true, data: null }
  * The connection opens on the first request, so solo players never open
  * one. After a network drop, Socket.IO reconnects by itself and the store
  * claims its seat back with the saved token.
+ *
+ * During a game the server also pushes the table (`game:state`) with only
+ * the journal entries this phone lacks; the store adds them to its copy.
  */
 export const useRoomStore = defineStore('room', () => {
   const deps = activeDeps
@@ -63,7 +71,12 @@ export const useRoomStore = defineStore('room', () => {
   /** The server is being updated: no new room or game until it is back. */
   const draining = ref(false)
   const exitReason = ref<ExitReason | null>(null)
+  /** The game being played in the room, as the server shows it. */
+  const game = shallowRef<PublicGame | null>(null)
+  /** Its journal, rebuilt from the entries the server sends. */
+  const history = shallowRef<readonly HistoryEntry[]>([])
   let connection: RoomConnection | null = null
+  let resyncing = false
 
   const me = computed<PublicMember | null>(() => member(credentials.value?.memberId))
   const host = computed<PublicMember | null>(() => member(room.value?.hostId))
@@ -78,17 +91,80 @@ export const useRoomStore = defineStore('room', () => {
       everyoneConnected.value,
   )
 
+  /** This phone's seat in the game (index of `game.table.players`), or -1. */
+  const mySeat = computed(() => {
+    const id = credentials.value?.memberId
+    return id === undefined || game.value === null ? -1 : game.value.seats.indexOf(id)
+  })
+  const turn = computed<Turn>(() => (game.value === null ? NO_TURN : currentTurn(game.value.table)))
+  /** This player must draw or stay. */
+  const myTurn = computed(
+    () => mySeat.value >= 0 && turn.value.kind === 'decide' && turn.value.seat === mySeat.value,
+  )
+  /** This player must choose who receives their special card. */
+  const myChoice = computed(
+    () => mySeat.value >= 0 && turn.value.kind === 'choose' && turn.value.seat === mySeat.value,
+  )
+  /** Between rounds: this player is ready for the next one. */
+  const amReady = computed(() => {
+    const id = credentials.value?.memberId
+    return id !== undefined && (game.value?.ready.includes(id) ?? false)
+  })
+
   function member(id: string | undefined): PublicMember | null {
     return room.value?.members.find((m) => m.id === id) ?? null
+  }
+
+  function showRoom(next: PublicRoom): void {
+    room.value = next
+    // Back in the waiting room: the game is over for everyone.
+    if (next.phase === 'lobby') clearGame()
+  }
+
+  function clearGame(): void {
+    game.value = null
+    history.value = []
+  }
+
+  function applyUpdate(update: GameUpdate): void {
+    if (update.from === 0) {
+      history.value = update.entries
+    } else if (update.from === history.value.length) {
+      if (update.entries.length > 0) history.value = [...history.value, ...update.entries]
+    } else {
+      // Entries missed (or arriving while the whole journal is on its way).
+      void resync()
+      return
+    }
+    game.value = update.game
+  }
+
+  /** Ask the server for the whole game again. */
+  async function resync(): Promise<void> {
+    if (resyncing || credentials.value === null) return
+    resyncing = true
+    try {
+      const reply = await request('game:sync', {})
+      if (reply.ok && credentials.value !== null) {
+        history.value = reply.data.entries
+        game.value = reply.data.game
+      }
+    } finally {
+      resyncing = false
+    }
   }
 
   const listeners: RoomConnectionListeners = {
     state(next) {
       const seat = credentials.value
       if (seat === null || next.id !== seat.roomId) return
-      room.value = next
+      showRoom(next)
       // Kept current for the home screen's way back (code, game started...).
       deps.storage.saveSeat(seat, next)
+    },
+    game(update) {
+      if (credentials.value === null || resyncing) return
+      applyUpdate(update)
     },
     closed(reason) {
       // A seat taken over by another tab is still valid there: keep it saved.
@@ -116,7 +192,7 @@ export const useRoomStore = defineStore('room', () => {
   function enter(reply: Reply<JoinResult>): Reply<null> {
     if (!reply.ok) return reply
     credentials.value = reply.data.credentials
-    room.value = reply.data.room
+    showRoom(reply.data.room)
     exitReason.value = null
     deps.storage.saveSeat(reply.data.credentials, reply.data.room)
     return DONE
@@ -126,6 +202,7 @@ export const useRoomStore = defineStore('room', () => {
     if (forget && credentials.value !== null) deps.storage.forgetSeat(credentials.value)
     room.value = null
     credentials.value = null
+    clearGame()
     exitReason.value = reason
     online.value = false
     draining.value = false
@@ -184,6 +261,29 @@ export const useRoomStore = defineStore('room', () => {
     return seatRequest('room:start', {})
   }
 
+  function draw(): Promise<Reply<null>> {
+    return seatRequest('game:draw', {})
+  }
+
+  function stay(): Promise<Reply<null>> {
+    return seatRequest('game:stay', {})
+  }
+
+  /** Give the special card to the player at seat `target`. */
+  function resolve(target: number): Promise<Reply<null>> {
+    return seatRequest('game:resolve', { target })
+  }
+
+  /** Between rounds: ready for the next one. */
+  function ready(): Promise<Reply<null>> {
+    return seatRequest('game:ready', {})
+  }
+
+  /** The game is over: the host takes everyone back to the waiting room. */
+  function replay(): Promise<Reply<null>> {
+    return seatRequest('game:replay', {})
+  }
+
   /**
    * Leave the room. Done on this phone even if the server cannot be told.
    * A game keeps its players: the seat stays saved, to come back to it.
@@ -233,6 +333,13 @@ export const useRoomStore = defineStore('room', () => {
     online,
     draining,
     exitReason,
+    game,
+    history,
+    mySeat,
+    turn,
+    myTurn,
+    myChoice,
+    amReady,
     me,
     host,
     isHost,
@@ -246,6 +353,11 @@ export const useRoomStore = defineStore('room', () => {
     kick,
     renewCode,
     start,
+    draw,
+    stay,
+    resolve,
+    ready,
+    replay,
     leave,
     quit,
     dismissExit,

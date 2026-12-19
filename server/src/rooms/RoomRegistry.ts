@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import {
   createSession,
   sessionRemovePlayer,
+  sessionStartNextRound,
   type Session,
   type SessionDeps,
 } from '@/application/session/GameSession'
@@ -11,9 +12,11 @@ import {
   normalizeRoomCode,
   samePseudo,
   type ErrorCode,
+  type PublicGame,
   type PublicRoom,
   type RoomPhase,
 } from '@/infrastructure/multiplayer/protocol'
+import { playAutoStep, playMove, type Move } from '../game/table'
 import { cryptoIds, type IdSource } from './ids'
 
 export interface Member {
@@ -34,6 +37,13 @@ export interface Room {
   /** Join order, which is also the seating order once the game starts. */
   readonly members: Member[]
   session: Session | null
+  /**
+   * During a game, the member at each seat of the game, in seat order.
+   * `null` for a member who left once the game was over.
+   */
+  seats: (string | null)[]
+  /** Between rounds: the members ready for the next round. */
+  readonly ready: Set<string>
   /** Since when nobody is connected (ms), `null` while someone is. */
   emptySince: number | null
 }
@@ -126,6 +136,8 @@ export class RoomRegistry {
       phase: 'lobby',
       members: [member],
       session: null,
+      seats: [],
+      ready: new Set(),
       emptySince: null,
     }
     this.rooms.set(room.id, room)
@@ -211,7 +223,60 @@ export class RoomRegistry {
       deps,
       room.members.map((m) => m.pseudo),
     )
+    room.seats = room.members.map((m) => m.id)
+    room.ready.clear()
     room.phase = 'playing'
+    return ok(room)
+  }
+
+  /** A player plays: draw, stop, or give the special card they drew. */
+  play(roomId: string, memberId: string, move: Move, deps: SessionDeps): Result<Room> {
+    const found = this.requireSeat(roomId, memberId)
+    if (!found.ok) return fail(found.error)
+    const { room, session, seat } = found.value
+    const result = playMove({ ...deps, now: this.isoNow }, session, seat, move)
+    if (!result.ok) return fail(result.error)
+    room.session = result.session
+    return ok(room)
+  }
+
+  /**
+   * Play what the server owes the table (a card of the deal or of a Trois
+   * à la suite, a card with a single possible player). `null`: nothing to
+   * play, the game waits for a player.
+   */
+  autoStep(roomId: string, deps: SessionDeps): Room | null {
+    const room = this.rooms.get(roomId)
+    if (room === undefined || room.phase !== 'playing' || room.session === null) return null
+    const next = playAutoStep({ ...deps, now: this.isoNow }, room.session)
+    if (next === null) return null
+    room.session = next
+    return room
+  }
+
+  /** Between rounds, a player is ready: the next round starts once everyone connected is. */
+  ready(roomId: string, memberId: string): Result<Room> {
+    const found = this.requireSeat(roomId, memberId)
+    if (!found.ok) return fail(found.error)
+    const { room, session } = found.value
+    if (session.game.phase !== 'between-rounds') return fail('MOVE_NOT_ALLOWED')
+    room.ready.add(memberId)
+    this.startNextRoundIfReady(room)
+    return ok(room)
+  }
+
+  /** The host, once the game is over: back to the waiting room, with the same code. */
+  replay(roomId: string, actorId: string): Result<Room> {
+    const room = this.rooms.get(roomId)
+    if (room === undefined) return fail('ROOM_NOT_FOUND')
+    if (room.hostId !== actorId) return fail('NOT_HOST')
+    if (room.phase !== 'playing' || room.session?.game.phase !== 'finished') {
+      return fail('MOVE_NOT_ALLOWED')
+    }
+    room.phase = 'lobby'
+    room.session = null
+    room.seats = []
+    room.ready.clear()
     return ok(room)
   }
 
@@ -254,13 +319,17 @@ export class RoomRegistry {
     const index = room.members.findIndex((m) => m.id === memberId)
     if (index < 0) return fail('UNKNOWN_MEMBER')
 
-    // Seats follow the join order: the game's players and the members
-    // stay aligned as long as both lose the same seat.
+    const seat = room.seats.indexOf(memberId)
     const session = room.session
-    if (session !== null && session.game.phase !== 'finished') {
-      const now = () => new Date(this.now()).toISOString()
-      room.session = sessionRemovePlayer({ now }, session, index)
+    if (session !== null && seat >= 0) {
+      if (session.game.phase === 'finished') {
+        room.seats[seat] = null
+      } else {
+        room.session = sessionRemovePlayer({ now: this.isoNow }, session, seat)
+        room.seats.splice(seat, 1)
+      }
     }
+    room.ready.delete(memberId)
 
     room.members.splice(index, 1)
     if (room.members.length === 0) {
@@ -269,6 +338,7 @@ export class RoomRegistry {
     }
     if (room.hostId === memberId) room.hostId = nextHost(room).id
     this.refreshEmptySince(room)
+    this.startNextRoundIfReady(room)
     return ok({ room })
   }
 
@@ -280,6 +350,8 @@ export class RoomRegistry {
     member.connected = connected
     member.disconnectedAt = connected ? null : this.now()
     this.refreshEmptySince(room)
+    // Between rounds, a player who leaves no longer holds the others up.
+    if (!connected) this.startNextRoundIfReady(room)
     return room
   }
 
@@ -324,7 +396,54 @@ export class RoomRegistry {
     }
   }
 
+  /** The game as its players see it: no deck order. `null` outside a game. */
+  toPublicGame(room: Room): PublicGame | null {
+    const session = room.session
+    if (session === null) return null
+    const { deck, discard, ...table } = session.game
+    return {
+      table,
+      deckSize: deck.length,
+      discardSize: discard.length,
+      lastEvent: session.lastEvent,
+      lastDrawnCardId: session.lastDrawnCardId,
+      lastRoundScores: session.lastRoundScores,
+      lastRoundEnd: session.lastRoundEnd,
+      seats: [...room.seats],
+      ready: [...room.ready],
+    }
+  }
+
   // ----- internals -------------------------------------------------
+
+  private readonly isoNow = (): string => new Date(this.now()).toISOString()
+
+  /** The game of the room, and the seat this member holds in it. */
+  private requireSeat(
+    roomId: string,
+    memberId: string,
+  ): Result<{ room: Room; session: Session; seat: number }> {
+    const room = this.rooms.get(roomId)
+    if (room === undefined) return fail('ROOM_NOT_FOUND')
+    const session = room.session
+    if (room.phase !== 'playing' || session === null) return fail('MOVE_NOT_ALLOWED')
+    const seat = room.seats.indexOf(memberId)
+    if (seat < 0) return fail('UNKNOWN_MEMBER')
+    return ok({ room, session, seat })
+  }
+
+  /**
+   * Between rounds, start the next one as soon as every connected player
+   * is ready. A disconnected player does not hold the others up.
+   */
+  private startNextRoundIfReady(room: Room): void {
+    const session = room.session
+    if (room.phase !== 'playing' || session?.game.phase !== 'between-rounds') return
+    const present = room.members.filter((m) => m.connected && room.seats.includes(m.id))
+    if (present.length === 0 || present.some((m) => !room.ready.has(m.id))) return
+    room.session = sessionStartNextRound({ now: this.isoNow }, session)
+    room.ready.clear()
+  }
 
   private newMember(pseudo: string): Member {
     return {

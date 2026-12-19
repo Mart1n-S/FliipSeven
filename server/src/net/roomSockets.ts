@@ -5,13 +5,22 @@ import type {
   ClientToServerEvents,
   ClosedReason,
   ErrorCode,
+  GameUpdate,
   ServerToClientEvents,
 } from '@/infrastructure/multiplayer/protocol'
+import { autoStepDelay, DEFAULT_PACING, type Move, type Pacing } from '../game/table'
 import type { Logger } from '../log'
 import type { Member, Room, RoomRegistry } from '../rooms/RoomRegistry'
 import { clientIp } from './clientIp'
 import { ConnectionCounter, TokenBucket, WindowLimiter } from './rateLimit'
-import { parseCreate, parseCredentials, parseEmpty, parseJoin, parseKick } from './validate'
+import {
+  parseCreate,
+  parseCredentials,
+  parseEmpty,
+  parseJoin,
+  parseKick,
+  parseResolve,
+} from './validate'
 
 export interface SocketData {
   /** Used for rate limiting only (see `clientIp`). */
@@ -69,6 +78,8 @@ export interface RoomSocketOptions {
   readonly trustProxy: string | null
   readonly isDraining: () => boolean
   readonly limits?: Partial<Limits>
+  /** How fast the server plays its own steps (the deal...). Tests make it instant. */
+  readonly pacing?: Partial<Pacing>
 }
 
 export interface RoomSockets {
@@ -76,6 +87,8 @@ export interface RoomSockets {
   sweep(): void
   /** Tell every phone that the server is about to stop. */
   announceDraining(): void
+  /** Cancel the steps the server was about to play (shutdown). */
+  stop(): void
 }
 
 /**
@@ -92,8 +105,14 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
   const joinLimiter = new WindowLimiter(limits.joinsPerWindow, limits.windowMs)
   const resumeLimiter = new WindowLimiter(limits.resumesPerWindow, limits.windowMs)
   const connections = new ConnectionCounter(limits.connectionsPerAddress)
+  const pacing: Pacing = { ...DEFAULT_PACING, ...options.pacing }
+  const deps = { random: options.random }
   /** The connection currently holding each seat. */
   const socketByMember = new Map<string, Flip7Socket>()
+  /** The next step the server plays in each game (the deal...). */
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** How much of each game's journal the phones already have. */
+  const journalSent = new Map<string, number>()
 
   io.use((socket, next) => {
     const ip = clientIp(socket.request, options.trustProxy)
@@ -108,6 +127,67 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
 
   function broadcast(room: Room): void {
     io.to(room.id).emit('room:state', registry.toPublic(room))
+  }
+
+  /** The whole game, journal included: for a phone that (re)joins it. */
+  function fullUpdate(room: Room): GameUpdate | null {
+    const game = registry.toPublicGame(room)
+    if (game === null || room.session === null) return null
+    return { game, from: 0, entries: room.session.history }
+  }
+
+  /**
+   * The game changed: send it to every phone with the new journal
+   * entries, then plan the server's next step.
+   */
+  function gameChanged(room: Room): void {
+    const game = registry.toPublicGame(room)
+    if (game === null || room.session === null) {
+      cancelStep(room.id)
+      journalSent.delete(room.id)
+      return
+    }
+    const history = room.session.history
+    // A new game starts its journal over.
+    const sent = Math.min(journalSent.get(room.id) ?? 0, history.length)
+    const entries = history.slice(sent)
+    io.to(room.id).emit('game:state', { game, from: sent, entries })
+    journalSent.set(room.id, history.length)
+    if (game.table.phase === 'finished')
+      logger.info('game finished', { rounds: game.table.roundNumber })
+    planStep(room, entries)
+  }
+
+  function planStep(room: Room, fresh: GameUpdate['entries']): void {
+    cancelStep(room.id)
+    if (room.session === null) return
+    const delay = autoStepDelay(room.session.game, fresh, pacing)
+    if (delay === null) return
+    timers.set(
+      room.id,
+      setTimeout(() => {
+        timers.delete(room.id)
+        try {
+          const next = registry.autoStep(room.id, deps)
+          if (next !== null) gameChanged(next)
+        } catch (error) {
+          logger.error('server step failed', {
+            error: error instanceof Error ? error.message : 'unknown',
+          })
+        }
+      }, delay),
+    )
+  }
+
+  function cancelStep(roomId: string): void {
+    clearTimeout(timers.get(roomId))
+    timers.delete(roomId)
+  }
+
+  /** A room is gone: forget its game. */
+  function forgetRoom(roomId: string): void {
+    cancelStep(roomId)
+    journalSent.delete(roomId)
   }
 
   function bind(socket: Flip7Socket, room: Room, member: Member): void {
@@ -210,6 +290,8 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
         bind(socket, room, member)
         registry.setConnected(room.id, member.id, true)
         broadcast(room)
+        const game = fullUpdate(room)
+        if (game !== null) socket.emit('game:state', game)
         return success({ credentials: req, room: registry.toPublic(room) })
       }),
     )
@@ -244,9 +326,11 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
         const current = seat()
         if (current === null) return failure('NOT_IN_ROOM')
         if (options.isDraining()) return failure('SERVER_DRAINING')
-        const result = registry.start(current.roomId, current.memberId, { random: options.random })
+        const result = registry.start(current.roomId, current.memberId, deps)
         if (!result.ok) return failure(result.error)
         broadcast(result.value)
+        journalSent.set(result.value.id, 0)
+        gameChanged(result.value)
         logger.info('game started', { players: result.value.members.length })
         return success(null)
       }),
@@ -256,10 +340,16 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
       handle(raw, ack, parseEmpty, () => {
         const current = seat()
         if (current === null) return failure('NOT_IN_ROOM')
+        const before = registry.get(current.roomId)?.session
         const result = registry.leave(current.roomId, current.memberId)
         unbind(socket)
         if (!result.ok) return failure(result.error)
-        if (result.value.room !== null) broadcast(result.value.room)
+        const room = result.value.room
+        if (room === null) forgetRoom(current.roomId)
+        else {
+          broadcast(room)
+          if (room.session !== before) gameChanged(room)
+        }
         return success(null)
       }),
     )
@@ -281,9 +371,63 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
         const holder = socketByMember.get(req.memberId)
         if (holder !== undefined && holder !== socket) close(holder, 'quit')
         if (current !== null) unbind(socket)
-        if (result.value.room !== null) broadcast(result.value.room)
+        const room = result.value.room
+        if (room === null) forgetRoom(req.roomId)
+        else {
+          broadcast(room)
+          if (room.session !== null) gameChanged(room)
+        }
         logger.info('member quit', { phase })
         return success(null)
+      }),
+    )
+
+    /** A move of the player holding this connection's seat. */
+    function play(move: Move): Ack<null> {
+      const current = seat()
+      if (current === null) return failure('NOT_IN_ROOM')
+      const result = registry.play(current.roomId, current.memberId, move, deps)
+      if (!result.ok) return failure(result.error)
+      gameChanged(result.value)
+      return success(null)
+    }
+
+    socket.on('game:draw', (raw, ack) => handle(raw, ack, parseEmpty, () => play({ kind: 'draw' })))
+    socket.on('game:stay', (raw, ack) => handle(raw, ack, parseEmpty, () => play({ kind: 'stay' })))
+    socket.on('game:resolve', (raw, ack) =>
+      handle(raw, ack, parseResolve, (req) => play({ kind: 'resolve', target: req.target })),
+    )
+
+    socket.on('game:ready', (raw, ack) =>
+      handle(raw, ack, parseEmpty, () => {
+        const current = seat()
+        if (current === null) return failure('NOT_IN_ROOM')
+        const result = registry.ready(current.roomId, current.memberId)
+        if (!result.ok) return failure(result.error)
+        gameChanged(result.value)
+        return success(null)
+      }),
+    )
+
+    socket.on('game:replay', (raw, ack) =>
+      handle(raw, ack, parseEmpty, () => {
+        const current = seat()
+        if (current === null) return failure('NOT_IN_ROOM')
+        const result = registry.replay(current.roomId, current.memberId)
+        if (!result.ok) return failure(result.error)
+        forgetRoom(current.roomId)
+        broadcast(result.value)
+        return success(null)
+      }),
+    )
+
+    socket.on('game:sync', (raw, ack) =>
+      handle(raw, ack, parseEmpty, () => {
+        const current = seat()
+        if (current === null) return failure('NOT_IN_ROOM')
+        const room = registry.get(current.roomId)
+        const update = room === undefined ? null : fullUpdate(room)
+        return update === null ? failure('MOVE_NOT_ALLOWED') : success(update)
       }),
     )
 
@@ -292,8 +436,12 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
       // A seat taken over by another connection is not a disconnection.
       if (current === null || socketByMember.get(current.memberId) !== socket) return
       socketByMember.delete(current.memberId)
+      const before = registry.get(current.roomId)?.session
       const room = registry.setConnected(current.roomId, current.memberId, false)
-      if (room !== null) broadcast(room)
+      if (room === null) return
+      broadcast(room)
+      // Between rounds, the others may no longer wait for this player.
+      if (room.session !== before) gameChanged(room)
     })
   })
 
@@ -301,6 +449,7 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
     sweep() {
       const { deleted, hostChanged } = registry.sweep()
       for (const room of deleted) {
+        forgetRoom(room.id)
         for (const member of room.members) {
           const socket = socketByMember.get(member.id)
           if (socket !== undefined) close(socket, 'expired')
@@ -315,6 +464,9 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
     },
     announceDraining() {
       io.emit('server:draining')
+    },
+    stop() {
+      for (const roomId of [...timers.keys()]) cancelStep(roomId)
     },
   }
 }
