@@ -4,6 +4,7 @@ import {
   sessionRemovePlayer,
   sessionStartNextRound,
   sessionTimeout,
+  TIMEOUTS_BEFORE_STOP,
   type Session,
   type SessionDeps,
 } from '@/application/session/GameSession'
@@ -51,7 +52,7 @@ export interface Room {
   movesHeldUntil: number
   /** The countdown of whoever the game waits for, `null` when none runs. */
   clock: RoomClock | null
-  /** Each member's draw-or-stop timeouts in a row (reset when they play). */
+  /** Each member's timeouts in a row (reset when they play or are ready). */
   readonly timeouts: Map<string, number>
   /** Since when nobody is connected (ms), `null` while someone is. */
   emptySince: number | null
@@ -297,12 +298,12 @@ export class RoomRegistry {
   }
 
   /**
-   * The room's countdown ran out: the player it ran for loses their turn,
-   * their special card, or stops (see `sessionTimeout`); between rounds,
-   * the next one starts without the players not ready. `null`: nothing to
-   * do (no countdown, or not over yet).
+   * The room's countdown ran out: a card is drawn for the player it ran
+   * for, they stop, or their special card goes to them (see
+   * `sessionTimeout`); between rounds, the next one starts without the
+   * players not ready. `null`: nothing to do (no countdown, or not over yet).
    */
-  timeout(roomId: string): Room | null {
+  timeout(roomId: string, deps: SessionDeps): Room | null {
     const room = this.rooms.get(roomId)
     const clock = room?.clock ?? null
     const session = room?.session ?? null
@@ -310,16 +311,14 @@ export class RoomRegistry {
     if (this.now() < clock.deadline) return null
 
     if (clock.kind === 'ready') {
-      room.session = sessionStartNextRound({ now: this.isoNow }, session)
-      room.ready.clear()
+      this.openNextRound(room, session)
     } else {
       const turn = currentTurn(session.game)
       const memberId =
         turn.kind === 'decide' || turn.kind === 'choose' ? (room.seats[turn.seat] ?? null) : null
-      const before = turn.kind === 'decide' && memberId !== null ? room.timeouts.get(memberId) : 0
-      room.session = sessionTimeout({ now: this.isoNow }, session, before ?? 0)
-      if (turn.kind === 'decide' && memberId !== null)
-        room.timeouts.set(memberId, (before ?? 0) + 1)
+      const before = memberId === null ? 0 : (room.timeouts.get(memberId) ?? 0)
+      room.session = sessionTimeout({ ...deps, now: this.isoNow }, session, before)
+      if (memberId !== null) room.timeouts.set(memberId, before + 1)
     }
     this.syncClock(room, true)
     return room
@@ -580,7 +579,20 @@ export class RoomRegistry {
     if (room.phase !== 'playing' || session?.game.phase !== 'between-rounds') return
     const present = room.members.filter((m) => m.connected && room.seats.includes(m.id))
     if (present.length === 0 || present.some((m) => !room.ready.has(m.id))) return
-    room.session = sessionStartNextRound({ now: this.isoNow }, session)
+    this.openNextRound(room, session)
+  }
+
+  /**
+   * Open the next round. A player still away after running out of time
+   * twice in a row sits it out (and every round after, until they are back).
+   */
+  private openNextRound(room: Room, session: Session): void {
+    const paused = room.seats.flatMap((id, seat) => {
+      const member = room.members.find((m) => m.id === id)
+      const gone = member !== undefined && !member.connected
+      return gone && (room.timeouts.get(member.id) ?? 0) >= TIMEOUTS_BEFORE_STOP ? [seat] : []
+    })
+    room.session = sessionStartNextRound({ now: this.isoNow }, session, paused)
     room.ready.clear()
   }
 

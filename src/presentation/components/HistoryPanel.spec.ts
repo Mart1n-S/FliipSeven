@@ -4,22 +4,28 @@ import { createCardId } from '@/domain/value-objects/CardId'
 import HistoryPanel from '@/presentation/components/HistoryPanel.vue'
 
 describe('HistoryPanel', () => {
-  it('logs every timeout and what it cost', () => {
+  it('logs every timeout and what it cost, and who sits a round out', () => {
     const at = '2026-12-19T20:09:14.000Z'
     const stop = { id: createCardId('stop'), kind: 'action', action: 'freeze' } as const
+    const chance = { id: createCardId('sc'), kind: 'action', action: 'second-chance' } as const
+    const timeout = { kind: 'timeout', card: null, targetPseudo: null, timestamp: at } as const
     const wrapper = mount(HistoryPanel, {
       props: {
         entries: [
-          { kind: 'timeout', playerPseudo: 'Léa', outcome: 'skipped', card: null, timestamp: at },
-          { kind: 'timeout', playerPseudo: 'Léa', outcome: 'stayed', card: null, timestamp: at },
-          { kind: 'timeout', playerPseudo: 'Tom', outcome: 'discarded', card: stop, timestamp: at },
+          { ...timeout, playerPseudo: 'Léa', outcome: 'drew' },
+          { ...timeout, playerPseudo: 'Léa', outcome: 'stayed' },
+          { ...timeout, playerPseudo: 'Tom', outcome: 'took', card: stop, targetPseudo: 'Tom' },
+          { ...timeout, playerPseudo: 'Tom', outcome: 'gave', card: chance, targetPseudo: 'Zoé' },
+          { kind: 'paused', playerPseudo: 'Léa', timestamp: at },
         ],
       },
     })
 
-    expect(wrapper.text()).toContain('Temps écoulé : Léa passe son tour')
+    expect(wrapper.text()).toContain('Temps écoulé : une carte est piochée pour Léa')
     expect(wrapper.text()).toContain("Temps écoulé : Léa s'arrête d'office")
-    expect(wrapper.text()).toContain('Temps écoulé : la carte Stop de Tom est défaussée')
+    expect(wrapper.text()).toContain('Temps écoulé : la carte Stop revient à Tom')
+    expect(wrapper.text()).toContain('Temps écoulé : la carte Seconde Chance de Tom va à Zoé')
+    expect(wrapper.text()).toContain('Léa ne joue pas cette manche (toujours hors ligne)')
   })
 
   it('spells out a round-end sum: score before, points of the round, new total', () => {

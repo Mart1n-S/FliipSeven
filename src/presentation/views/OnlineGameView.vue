@@ -13,6 +13,7 @@ import HistoryPanel from '@/presentation/components/HistoryPanel.vue'
 import PlayerRow from '@/presentation/components/PlayerRow.vue'
 import ScoreBoard from '@/presentation/components/ScoreBoard.vue'
 import TargetSelectorModal from '@/presentation/components/TargetSelectorModal.vue'
+import TimerBar from '@/presentation/components/TimerBar.vue'
 import { targetChoices } from '@/presentation/composables/useActionResolution'
 import { useCountdown } from '@/presentation/composables/useCountdown'
 import { useEventSplash } from '@/presentation/composables/useEventSplash'
@@ -131,6 +132,23 @@ const othersChoice = computed(() => {
 const targetable = computed<readonly number[]>(() =>
   turn.value.kind === 'choose' ? turn.value.targets : [],
 )
+
+/** How the row of a player who may receive the special card glows. */
+function targetHint(seat: number) {
+  const card = table.value?.pendingAction?.card
+  const order = targetable.value.indexOf(seat)
+  if (card === undefined || order < 0) return null
+  return { card: card.action, order, count: targetable.value.length }
+}
+
+/** The seat the game waits for: the one choosing, receiving a card, or deciding. */
+function isWaitedFor(seat: number): boolean {
+  const current = table.value
+  if (current === null || current.round === null) return false
+  if (turn.value.kind === 'choose') return turn.value.seat === seat
+  if (isDealPhase.value) return current.dealQueue?.[0] === seat
+  return (current.forcedDraws?.targetIndex ?? current.round.activePlayerIndex) === seat
+}
 
 /** The player the action bar names: the one choosing, receiving, or deciding. */
 const turnSeat = computed<number | null>(() => {
@@ -270,18 +288,27 @@ function goHome(): void {
     <!-- Someone drew a special card to give: it is shown big on every other phone. -->
     <section
       v-if="othersChoice"
-      class="mx-4 mt-3 flex items-center gap-4 rounded-2xl bg-accent-info/12 px-4 py-3 ring-1 ring-accent-info/40 lg:mx-auto lg:w-full lg:max-w-[65rem]"
+      class="choice-panel mx-4 mt-3 flex items-center gap-4 rounded-2xl px-4 py-3 lg:mx-auto lg:w-full lg:max-w-[65rem]"
+      :class="`target-${othersChoice.card.action}`"
       style="animation: fx-rise 0.35s ease-out both"
-      role="status"
       data-testid="choosing"
     >
       <CardView :card="othersChoice.card" size="md" class="shrink-0 -rotate-6" />
-      <div class="min-w-0">
-        <p class="text-[15px] text-text-primary">
-          <span class="font-semibold">{{ othersChoice.pseudo }}</span> choisit qui reçoit la carte
-          {{ othersChoice.label }}…
-        </p>
-        <p class="mt-1 text-[13px] text-text-secondary">{{ othersChoice.effect }}</p>
+      <div class="min-w-0 flex-1">
+        <!-- Announced; the countdown under it is not, or it would speak every second. -->
+        <div role="status">
+          <p class="text-[15px] text-text-primary">
+            <span class="font-semibold">{{ othersChoice.pseudo }}</span> choisit qui reçoit la carte
+            {{ othersChoice.label }}…
+          </p>
+          <p class="mt-1 text-[13px] text-text-secondary">{{ othersChoice.effect }}</p>
+        </div>
+        <TimerBar
+          v-if="turnTimer"
+          class="mt-2"
+          :left-ms="turnTimer.leftMs"
+          :total-ms="turnTimer.totalMs"
+        />
       </div>
     </section>
 
@@ -312,16 +339,12 @@ function goHome(): void {
         :player="table.players[index]!"
         :seat="index"
         :state="playerState"
-        :is-active="
-          isDealPhase
-            ? table.dealQueue?.[0] === index
-            : (table.forcedDraws?.targetIndex ?? table.round.activePlayerIndex) === index
-        "
+        :is-active="isWaitedFor(index)"
         :is-dealer="table.dealerIndex === index"
         :highlighted-card-id="game.lastDrawnCardId"
         :is-you="index === mySeat"
         :away="isAway(index)"
-        :targetable="targetable.includes(index)"
+        :target="targetHint(index)"
         :forced-remaining="
           table.forcedDraws?.targetIndex === index ? table.forcedDraws.remaining : null
         "
@@ -374,7 +397,7 @@ function goHome(): void {
       :current-seat="turnSeat"
       :disabled="busy || !online || isSplashPlaying"
       :your-turn="myTurn"
-      :timer="turnTimer"
+      :timer="othersChoice ? null : turnTimer"
       @draw="play(store.draw)"
       @stay="play(store.stay)"
     />

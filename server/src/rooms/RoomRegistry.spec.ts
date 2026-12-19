@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest'
+import type { Card } from '@/domain/entities/Card'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import type { IdSource } from './ids'
 import { RoomRegistry, type Member, type Room } from './RoomRegistry'
@@ -450,10 +451,12 @@ describe('RoomRegistry: leaving and housekeeping', () => {
 })
 
 describe('RoomRegistry: countdowns', () => {
+  const deps = { random: zero }
+
   function startedGame(...guests: string[]) {
     const table = roomWith(...guests)
-    value(registry.start(table.room.id, table.host.id, { random: zero }))
-    while (registry.autoStep(table.room.id, { random: zero }) !== null) {
+    value(registry.start(table.room.id, table.host.id, deps))
+    while (registry.autoStep(table.room.id, deps) !== null) {
       // the server deals
     }
     return table
@@ -461,43 +464,116 @@ describe('RoomRegistry: countdowns', () => {
 
   const activeSeat = (room: Room) => room.session!.game.round!.activePlayerIndex
 
-  it('gives 30 s to draw or stop, then skips the turn of whoever let it run out', () => {
+  /** Bring the first card of the deck that `pick` accepts to its top. */
+  function onTop(room: Room, pick: (card: Card) => boolean): Card {
+    const game = room.session!.game
+    const at = game.deck.findIndex(pick)
+    const card = game.deck[at]!
+    const deck = [card, ...game.deck.filter((_, i) => i !== at)]
+    room.session = { ...room.session!, game: { ...game, deck } }
+    return card
+  }
+
+  /** A number the player at `seat` does not have yet: no doublon, no news. */
+  const freshNumber = (room: Room, seat: number) => (card: Card) =>
+    card.kind === 'number' &&
+    !room.session!.game.round!.playerStates[seat]!.numberCards.some((c) => c.value === card.value)
+
+  /** Everyone stops until the round is over. */
+  function finishRound(room: Room): void {
+    while (room.session!.game.phase === 'in-round') {
+      if (registry.autoStep(room.id, deps) !== null) continue
+      const active = room.seats[activeSeat(room)]!
+      value(registry.play(room.id, active, { kind: 'stay' }, deps))
+    }
+  }
+
+  it('gives 30 s to draw or stop, then draws a card for whoever let it run out', () => {
     const { room } = startedGame('Tom', 'Inès')
     const seat = activeSeat(room)
+    const card = onTop(room, freshNumber(room, seat))
     expect(registry.clockDelay(room.id)).toBe(30_000)
     expect(registry.toPublicGame(room)!.clock).toEqual({ totalMs: 30_000, leftMs: 30_000 })
 
     clock += 29_999
-    expect(registry.timeout(room.id)).toBeNull()
+    expect(registry.timeout(room.id, deps)).toBeNull()
     clock += 1
-    expect(registry.timeout(room.id)).toBe(room)
+    expect(registry.timeout(room.id, deps)).toBe(room)
 
-    expect(activeSeat(room)).toBe((seat + 1) % 3)
-    expect(room.session!.game.round!.playerStates[seat]!.status).toBe('active')
-    expect(room.session!.lastEvent).toMatchObject({ kind: 'timeout', outcome: 'skipped' })
+    const row = room.session!.game.round!.playerStates[seat]!
+    expect(row.numberCards.at(-1)).toEqual(card)
+    expect(row.status).toBe('active')
+    expect(room.session!.lastEvent).toMatchObject({ kind: 'timeout', outcome: 'drew' })
+    expect(room.timeouts.get(room.seats[seat]!)).toBe(1)
     // The next player gets their own 30 s.
+    expect(activeSeat(room)).toBe((seat + 1) % 3)
     expect(registry.clockDelay(room.id)).toBe(30_000)
   })
 
   it('stops a player at their second timeout in a row, unless they played in between', () => {
     const { room } = startedGame('Tom', 'Inès')
     const first = room.seats[activeSeat(room)]!
-    // Everyone lets the time run out once: the turn comes back to the first player.
-    for (let i = 0; i < 3; i += 1) {
-      clock += 30_000
-      registry.timeout(room.id)
-    }
-    expect(room.timeouts.get(first)).toBe(1)
+    room.timeouts.set(first, 1)
+
     clock += 30_000
-    registry.timeout(room.id)
+    registry.timeout(room.id, deps)
 
     expect(room.session!.game.round!.playerStates[room.seats.indexOf(first)]!.status).toBe('stayed')
+    expect(room.timeouts.get(first)).toBe(2)
 
     // A move of their own clears the count.
     const next = room.seats[activeSeat(room)]!
-    expect(room.timeouts.get(next)).toBe(1)
-    value(registry.play(room.id, next, { kind: 'stay' }, { random: zero }))
+    room.timeouts.set(next, 1)
+    value(registry.play(room.id, next, { kind: 'stay' }, deps))
     expect(room.timeouts.has(next)).toBe(false)
+  })
+
+  it('gives 20 s to choose who receives a Stop card, then the card is for the chooser', () => {
+    const { room } = startedGame('Tom', 'Inès')
+    const seat = activeSeat(room)
+    onTop(room, (card) => card.kind === 'action' && card.action === 'freeze')
+    value(registry.play(room.id, room.seats[seat]!, { kind: 'draw' }, deps))
+    expect(registry.clockDelay(room.id)).toBe(20_000)
+
+    clock += 20_000
+    registry.timeout(room.id, deps)
+
+    expect(room.session!.game.round!.playerStates[seat]!.status).toBe('frozen')
+    expect(room.session!.history.find((e) => e.kind === 'timeout')).toMatchObject({
+      outcome: 'took',
+      targetPseudo: room.session!.game.players[seat]!.pseudo,
+    })
+    // Running out of time to choose counts as well.
+    expect(room.timeouts.get(room.seats[seat]!)).toBe(1)
+  })
+
+  it('sits out of the next round a player still away after two timeouts in a row', () => {
+    const { room, host, members } = startedGame('Tom', 'Inès', 'Léo')
+    const [tom, ines, leo] = members as [Member, Member, Member]
+    finishRound(room)
+    registry.setConnected(room.id, ines.id, false)
+    registry.setConnected(room.id, leo.id, false)
+    room.timeouts.set(ines.id, 2)
+    // Away, but only one timeout: still dealt in.
+    room.timeouts.set(leo.id, 1)
+    // Two timeouts, but here: still dealt in.
+    room.timeouts.set(tom.id, 2)
+
+    value(registry.ready(room.id, host.id))
+    clock += 30_000
+    registry.timeout(room.id, deps)
+
+    const game = room.session!.game
+    const status = (member: Member) =>
+      game.round!.playerStates[room.seats.indexOf(member.id)]!.status
+    expect(game.roundNumber).toBe(2)
+    expect(status(ines)).toBe('paused')
+    expect(status(leo)).toBe('active')
+    expect(status(tom)).toBe('active')
+    expect(room.session!.history.filter((e) => e.kind === 'paused')).toEqual([
+      expect.objectContaining({ playerPseudo: 'Inès' }),
+    ])
+    expect(game.dealQueue).not.toContain(room.seats.indexOf(ines.id))
   })
 
   it('starts the countdown after the animation of a big moment', () => {
@@ -516,7 +592,7 @@ describe('RoomRegistry: countdowns', () => {
 
     registry.setConnected(room.id, members[0]!.id, false)
     expect(registry.clockDelay(room.id)).toBeNull()
-    expect(registry.timeout(room.id)).toBeNull()
+    expect(registry.timeout(room.id, deps)).toBeNull()
 
     // Someone is back: the decision starts over.
     registry.setConnected(room.id, members[0]!.id, true)
@@ -525,11 +601,7 @@ describe('RoomRegistry: countdowns', () => {
 
   it('starts the next round 30 s after the first player ready, without the others', () => {
     const { room, host, members } = startedGame('Tom', 'Inès')
-    while (room.session!.game.phase === 'in-round') {
-      if (registry.autoStep(room.id, { random: zero }) !== null) continue
-      const active = room.seats[activeSeat(room)]!
-      value(registry.play(room.id, active, { kind: 'stay' }, { random: zero }))
-    }
+    finishRound(room)
     expect(registry.clockDelay(room.id)).toBeNull()
 
     value(registry.ready(room.id, host.id))
@@ -540,7 +612,7 @@ describe('RoomRegistry: countdowns', () => {
     expect(registry.clockDelay(room.id)).toBe(20_000)
 
     clock += 20_000
-    expect(registry.timeout(room.id)).toBe(room)
+    expect(registry.timeout(room.id, deps)).toBe(room)
     expect(room.session!.game.phase).toBe('in-round')
     expect(room.session!.game.roundNumber).toBe(2)
     expect(room.ready.size).toBe(0)

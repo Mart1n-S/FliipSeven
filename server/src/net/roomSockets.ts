@@ -182,7 +182,7 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
       setTimeout(() => {
         clockTimers.delete(roomId)
         try {
-          const room = registry.timeout(roomId)
+          const room = registry.timeout(roomId, deps)
           // Not over after all (the countdown moved): wait for its new end.
           if (room === null) scheduleClock(roomId)
           else gameChanged(room)

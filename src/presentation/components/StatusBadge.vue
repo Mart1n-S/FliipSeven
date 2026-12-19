@@ -43,6 +43,11 @@ const chipByStatus: Record<PlayerStatus, BadgeStyle | null> = {
     label: 'Flip 7',
     classes: 'bg-status-flip7/20 text-status-flip7-text',
   },
+  // Online: away, sitting the round out.
+  paused: {
+    label: 'En pause',
+    classes: 'border border-dashed border-text-tertiary/60 text-text-tertiary',
+  },
 }
 
 const chip = computed(() =>

@@ -250,11 +250,10 @@ describe('online game', () => {
     // The first state where a player must act carries their countdown.
     expect(lea.updates.find((u) => settled(u.game))?.game.clock?.totalMs).toBe(120)
 
-    // Nobody plays: turns are skipped, then each player stops.
+    // Nobody plays: a card is drawn for each player, then each one stops.
     await until(lea, (g) => g.table.phase === 'between-rounds')
     const outcomes = lea.journal.flatMap((e) => (e.kind === 'timeout' ? [e.outcome] : []))
-    expect(outcomes).toContain('skipped')
-    expect(outcomes.at(-1)).toBe('stayed')
+    expect(outcomes).toEqual(['drew', 'drew', 'stayed', 'stayed'])
     expect(lea.game!.clock).toBeNull()
     await until(tom, () => tom.journal.length === lea.journal.length)
     expect(tom.journal).toEqual(lea.journal)

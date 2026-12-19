@@ -526,25 +526,48 @@ body {
 }
 
 /*
- * Online: the players who may receive the card someone is choosing for.
- * The ring is part of the shadow, so the pulse does not erase it.
+ * Online: the card someone is choosing a player for, and the players who
+ * may receive it, in the color the card gives a row (the light blue of the
+ * Stop card, the violet of a Trois à la suite, the pink of a Seconde
+ * Chance). Each possible player keeps a steady ring and a light tint; a
+ * soft glow goes from one to the next, as if the card hesitated (its
+ * timing is set on the row). The ring is part of the shadow, so the glow
+ * does not erase it.
  */
-@keyframes target-pulse {
+.target-freeze {
+  --target: var(--color-status-frozen);
+}
+.target-flip-three {
+  --target: var(--color-accent-three);
+}
+.target-second-chance {
+  --target: var(--color-accent-second);
+}
+@keyframes target-glow {
   0%,
+  45%,
   100% {
     box-shadow:
-      0 0 0 2px var(--color-accent-info),
-      0 0 0 2px color-mix(in srgb, var(--color-accent-info) 50%, transparent);
+      0 0 0 2px var(--target),
+      0 0 0 0 transparent;
   }
-  50% {
+  15% {
     box-shadow:
-      0 0 0 2px var(--color-accent-info),
-      0 0 0 9px color-mix(in srgb, var(--color-accent-info) 0%, transparent);
+      0 0 0 2px var(--target),
+      0 0 22px 3px color-mix(in srgb, var(--target) 55%, transparent);
   }
 }
-.target-pulse {
-  box-shadow: 0 0 0 2px var(--color-accent-info);
-  animation: target-pulse 1.6s ease-in-out infinite;
+.target-glow {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--target) 9%, transparent),
+    color-mix(in srgb, var(--target) 9%, transparent)
+  );
+  box-shadow: 0 0 0 2px var(--target);
+  animation: target-glow 1.6s ease-in-out infinite both;
+}
+.choice-panel {
+  background-color: color-mix(in srgb, var(--target) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--target) 45%, transparent);
 }
 
 /*
@@ -588,7 +611,7 @@ body {
     animation: none !important;
   }
   .card-flash-in,
-  .target-pulse,
+  .target-glow,
   .anim-float,
   .anim-twinkle,
   .anim-pulse,

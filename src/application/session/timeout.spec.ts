@@ -10,8 +10,15 @@ import {
   type Session,
 } from '@/application/session/GameSession'
 import { currentTurn } from '@/application/session/turn'
-import type { Card, FreezeCard, NumberCard } from '@/domain/entities/Card'
+import type {
+  Card,
+  FlipThreeCard,
+  FreezeCard,
+  NumberCard,
+  SecondChanceCard,
+} from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
+import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import type { PlayerStatus } from '@/domain/value-objects/PlayerStatus'
 import { createCardId } from '@/domain/value-objects/CardId'
@@ -19,8 +26,8 @@ import type { NumberValue } from '@/domain/value-objects/NumberValue'
 
 /**
  * Online play: the player the game waits for runs out of time. The game
- * must move on as the rules of the app say (turn skipped, player stopped,
- * card discarded) and stay a game that can be played to its end.
+ * moves on in a way that never helps them (a card drawn for them, the
+ * special card for them), and stays a game that can be played to its end.
  */
 
 const DECK_SIZE = 94
@@ -52,12 +59,18 @@ class SeededRandom implements RandomProvider {
 
 const deps = { random: new ZeroRandom(), now }
 
-const num = (value: NumberValue): NumberCard => ({
-  id: createCardId(`n${value}`),
+const num = (value: NumberValue, copy = 0): NumberCard => ({
+  id: createCardId(`n${value}-${copy}`),
   kind: 'number',
   value,
 })
 const stop: FreezeCard = { id: createCardId('stop'), kind: 'action', action: 'freeze' }
+const three: FlipThreeCard = { id: createCardId('three'), kind: 'action', action: 'flip-three' }
+const chance = (copy: number): SecondChanceCard => ({
+  id: createCardId(`chance-${copy}`),
+  kind: 'action',
+  action: 'second-chance',
+})
 
 /** The deal skipped, known cards on top of the deck, and the given statuses. */
 function table(pseudos: readonly string[], top: readonly Card[] = [], statuses?: PlayerStatus[]) {
@@ -80,6 +93,22 @@ function table(pseudos: readonly string[], top: readonly Card[] = [], statuses?:
   } satisfies Session
 }
 
+/** The same session, with the turn at `seat` and some rows changed. */
+function withRows(
+  session: Session,
+  seat: number,
+  change: (state: PlayerRoundState, seat: number) => PlayerRoundState = (s) => s,
+): Session {
+  const round = session.game.round!
+  return {
+    ...session,
+    game: {
+      ...session.game,
+      round: { activePlayerIndex: seat, playerStates: round.playerStates.map(change) },
+    },
+  }
+}
+
 function countCards(game: GameState): number {
   const rows = (game.round?.playerStates ?? []).reduce(
     (n, s) => n + s.numberCards.length + s.modifiers.length + (s.secondChance === null ? 0 : 1),
@@ -89,94 +118,186 @@ function countCards(game: GameState): number {
   return game.deck.length + game.discard.length + rows + inFlight
 }
 
-describe('sessionTimeout', () => {
-  it('skips the turn: the next player plays, this one stays in the round', () => {
-    const next = sessionTimeout({ now }, table(['Léa', 'Tom', 'Zoé']), 0)
+describe('sessionTimeout: drawing or stopping', () => {
+  it('draws a card for the player, and the turn moves on as after a draw', () => {
+    const next = sessionTimeout(deps, table(['Léa', 'Tom', 'Zoé'], [num(9)]), 0)
 
-    expect(next.game.round!.activePlayerIndex).toBe(1)
+    expect(next.game.round!.playerStates[0]!.numberCards).toEqual([num(9)])
     expect(next.game.round!.playerStates[0]!.status).toBe('active')
-    expect(next.history.at(-1)).toEqual({
-      kind: 'timeout',
-      playerPseudo: 'Léa',
-      outcome: 'skipped',
-      card: null,
-      timestamp: now(),
-    })
+    expect(next.game.round!.activePlayerIndex).toBe(1)
+    expect(next.history.slice(-2)).toEqual([
+      {
+        kind: 'timeout',
+        playerPseudo: 'Léa',
+        outcome: 'drew',
+        card: null,
+        targetPseudo: null,
+        timestamp: now(),
+      },
+      { kind: 'draw', playerPseudo: 'Léa', card: num(9), forced: false, timestamp: now() },
+    ])
     expect(next.lastEvent).toEqual({
       kind: 'timeout',
       playerIndex: 0,
       playerPseudo: 'Léa',
-      outcome: 'skipped',
+      outcome: 'drew',
       card: null,
+      targetPseudo: null,
     })
   })
 
-  it(`stops the player at the ${TIMEOUTS_BEFORE_STOP}nd timeout in a row, with their points`, () => {
-    const session = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [num(9)]))
-    // Back to Léa, who now has a 9 on her row.
-    const leaTurn = {
-      ...session,
-      game: { ...session.game, round: { ...session.game.round!, activePlayerIndex: 0 } },
-    }
+  it('shows what the card did rather than the timeout when it is news (a doublon)', () => {
+    const first = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [num(9, 0), num(9, 1)]))
 
-    const next = sessionTimeout({ now }, leaTurn, TIMEOUTS_BEFORE_STOP - 1)
+    const next = sessionTimeout(deps, withRows(first, 0), 0)
+
+    expect(next.game.round!.playerStates[0]!.status).toBe('busted')
+    expect(next.lastEvent).toMatchObject({ kind: 'bust', playerPseudo: 'Léa' })
+    expect(next.history.slice(-3).map((e) => e.kind)).toEqual(['timeout', 'draw', 'bust'])
+  })
+
+  it(`stops the player at the ${TIMEOUTS_BEFORE_STOP}nd timeout in a row, with their points`, () => {
+    const first = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [num(9)]))
+
+    const next = sessionTimeout(deps, withRows(first, 0), TIMEOUTS_BEFORE_STOP - 1)
 
     expect(next.game.round!.playerStates[0]!.status).toBe('stayed')
+    expect(next.game.round!.playerStates[0]!.numberCards).toEqual([num(9)])
     expect(next.game.round!.activePlayerIndex).toBe(1)
     expect(next.history.slice(-2).map((e) => e.kind)).toEqual(['timeout', 'stay'])
     expect(next.history.at(-1)).toMatchObject({ kind: 'stay', roundScore: 9 })
     expect(next.lastEvent).toMatchObject({ kind: 'timeout', outcome: 'stayed' })
   })
 
-  it('stops at once the last player in the round: the turn would come straight back', () => {
-    const session = table(['Léa', 'Tom', 'Zoé'], [], ['active', 'stayed', 'active'])
-    const lastOne = {
-      ...session,
-      game: {
-        ...session.game,
-        round: {
-          ...session.game.round!,
-          playerStates: session.game.round!.playerStates.map((s, i) =>
-            i === 2 ? { ...s, status: 'busted' as const } : s,
-          ),
-        },
-      },
-    }
+  it('draws for the last player in the round too, then stops them', () => {
+    const lastOne = table(['Léa', 'Tom', 'Zoé'], [num(5)], ['active', 'stayed', 'busted'])
 
-    const next = sessionTimeout({ now }, lastOne, 0)
+    const drew = sessionTimeout(deps, lastOne, 0)
+    expect(drew.game.round!.playerStates[0]!.numberCards).toEqual([num(5)])
+    expect(currentTurn(drew.game)).toEqual({ kind: 'decide', seat: 0 })
 
+    const stayed = sessionTimeout(deps, drew, 1)
     // The round is over: its own screen says why, not the banner.
-    expect(next.game.phase).toBe('between-rounds')
-    expect(next.lastRoundEnd?.players[0]?.status).toBe('stayed')
-    expect(next.lastEvent).toEqual({ kind: 'round-ended', roundNumber: 1 })
-    expect(next.history.map((e) => e.kind)).toContain('timeout')
-  })
-
-  it('discards the special card nobody was given in time', () => {
-    const drawn = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [stop]))
-    expect(currentTurn(drawn.game)).toMatchObject({ kind: 'choose', seat: 0 })
-
-    const next = sessionTimeout({ now }, drawn, 0)
-
-    expect(next.game.pendingAction).toBeNull()
-    expect(next.game.discard.at(-1)).toEqual(stop)
-    expect(next.game.round!.playerStates.every((s) => s.status === 'active')).toBe(true)
-    // The draw already passed the turn on: Tom plays.
-    expect(currentTurn(next.game)).toEqual({ kind: 'decide', seat: 1 })
-    expect(next.lastEvent).toMatchObject({ kind: 'timeout', outcome: 'discarded', card: stop })
-    expect(countCards(next.game)).toBe(countCards(drawn.game))
-  })
-
-  it('does nothing when the game waits for nobody', () => {
-    const dealing = createSession(deps, ['Léa', 'Tom'])
-    expect(sessionTimeout({ now }, dealing, 0)).toBe(dealing)
+    expect(stayed.game.phase).toBe('between-rounds')
+    expect(stayed.lastRoundEnd?.players[0]).toMatchObject({ status: 'stayed', delta: 5 })
+    expect(stayed.lastEvent).toEqual({ kind: 'round-ended', roundNumber: 1 })
   })
 })
 
-/** One step of a game where anyone may run out of time, now and then. */
+describe('sessionTimeout: choosing who receives a special card', () => {
+  it('gives the Stop card to the player who did not give it in time', () => {
+    const drawn = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [stop]))
+    expect(currentTurn(drawn.game)).toMatchObject({ kind: 'choose', seat: 0 })
+
+    const next = sessionTimeout(deps, drawn, 0)
+
+    expect(next.game.pendingAction).toBeNull()
+    expect(next.game.round!.playerStates.map((s) => s.status)).toEqual([
+      'frozen',
+      'active',
+      'active',
+    ])
+    expect(next.history.slice(-3)).toEqual([
+      {
+        kind: 'timeout',
+        playerPseudo: 'Léa',
+        outcome: 'took',
+        card: stop,
+        targetPseudo: 'Léa',
+        timestamp: now(),
+      },
+      expect.objectContaining({ kind: 'action-resolved', card: stop, targetPseudo: 'Léa' }),
+      expect.objectContaining({ kind: 'frozen', playerPseudo: 'Léa' }),
+    ])
+    // The Stop card is the news: its own banner.
+    expect(next.lastEvent).toMatchObject({ kind: 'frozen', playerPseudo: 'Léa' })
+    expect(countCards(next.game)).toBe(countCards(drawn.game))
+  })
+
+  it('makes the player receive the Trois à la suite', () => {
+    const drawn = sessionDraw(deps, table(['Léa', 'Tom', 'Zoé'], [three]))
+
+    const next = sessionTimeout(deps, drawn, 0)
+
+    expect(next.game.forcedDraws).toEqual({ targetIndex: 0, remaining: 3 })
+    expect(next.lastEvent).toEqual({
+      kind: 'timeout',
+      playerIndex: 0,
+      playerPseudo: 'Léa',
+      outcome: 'took',
+      card: three,
+      targetPseudo: 'Léa',
+    })
+  })
+
+  it('hands a Seconde Chance the player already has to the next player in seat order who can take it', () => {
+    // Tom (seat 1) draws a second one; Zoé (seat 2) has one too: Max (seat 3) gets it.
+    const start = withRows(table(['Léa', 'Tom', 'Zoé', 'Max'], [chance(9)]), 1, (s, seat) =>
+      seat === 1 || seat === 2 ? { ...s, secondChance: chance(seat) } : s,
+    )
+    const drawn = sessionDraw(deps, start)
+    expect(currentTurn(drawn.game)).toEqual({ kind: 'choose', seat: 1, targets: [0, 3] })
+
+    const next = sessionTimeout(deps, drawn, 0)
+
+    expect(next.game.round!.playerStates[3]!.secondChance).toEqual(chance(9))
+    expect(next.game.round!.playerStates[0]!.secondChance).toBeNull()
+    expect(next.lastEvent).toMatchObject({
+      kind: 'timeout',
+      playerPseudo: 'Tom',
+      outcome: 'gave',
+      card: chance(9),
+      targetPseudo: 'Max',
+    })
+  })
+
+  it('hands the card on, in seat order, when the player is out of the round', () => {
+    // Zoé (seat 2) busted on a Trois à la suite and still owes a Stop card.
+    const base = table(['Léa', 'Tom', 'Zoé', 'Max'], [], ['active', 'active', 'busted', 'active'])
+    const owing: Session = {
+      ...base,
+      game: { ...base.game, pendingAction: { card: stop, originIndex: 2 } },
+    }
+
+    const next = sessionTimeout(deps, owing, 0)
+
+    expect(next.game.round!.playerStates[3]!.status).toBe('frozen')
+    expect(next.history.find((e) => e.kind === 'timeout')).toMatchObject({
+      outcome: 'gave',
+      targetPseudo: 'Max',
+    })
+  })
+})
+
+describe('sessionTimeout and sessionStartNextRound', () => {
+  it('does nothing when the game waits for nobody', () => {
+    const dealing = createSession(deps, ['Léa', 'Tom'])
+    expect(sessionTimeout(deps, dealing, 0)).toBe(dealing)
+  })
+
+  it('opens a round without the paused players, and says so in the journal', () => {
+    const over = sessionStay(deps, table(['Léa', 'Tom'], [], ['active', 'stayed']))
+    expect(over.game.phase).toBe('between-rounds')
+
+    const next = sessionStartNextRound(deps, over, [0])
+
+    expect(next.game.round!.playerStates.map((s) => s.status)).toEqual(['paused', 'active'])
+    expect(next.history.slice(-2)).toEqual([
+      expect.objectContaining({ kind: 'round-start', roundNumber: 2 }),
+      { kind: 'paused', playerPseudo: 'Léa', timestamp: now() },
+    ])
+  })
+})
+
+/** One step of a game where anyone may run out of time, or be away a round. */
 function step(session: Session, rng: RandomProvider, timeouts: number[]): Session {
   const game = session.game
-  if (game.phase === 'between-rounds') return sessionStartNextRound({ now }, session)
+  if (game.phase === 'between-rounds') {
+    const away = game.players.flatMap((_, seat) =>
+      (timeouts[seat] ?? 0) >= TIMEOUTS_BEFORE_STOP && rng.nextInt(2) === 0 ? [seat] : [],
+    )
+    return sessionStartNextRound({ now }, session, away)
+  }
   const turn = currentTurn(game)
   if (turn.kind === 'auto') {
     return turn.step.kind === 'resolve'
@@ -187,8 +308,8 @@ function step(session: Session, rng: RandomProvider, timeouts: number[]): Sessio
 
   const seat = turn.seat
   if (rng.nextInt(4) === 0) {
-    const next = sessionTimeout({ now }, session, timeouts[seat] ?? 0)
-    if (turn.kind === 'decide') timeouts[seat] = (timeouts[seat] ?? 0) + 1
+    const next = sessionTimeout({ random: rng, now }, session, timeouts[seat] ?? 0)
+    timeouts[seat] = (timeouts[seat] ?? 0) + 1
     return next
   }
   timeouts[seat] = 0
@@ -215,8 +336,13 @@ describe('timeouts in a whole game', () => {
       for (let i = 0; i < 6000 && session.game.phase !== 'finished'; i += 1) {
         session = step(session, rng, timeouts)
         expect(countCards(session.game)).toBe(DECK_SIZE)
+        const states = session.game.round?.playerStates ?? []
         if (session.game.round !== null) {
-          expect(session.game.round.playerStates.some((s) => s.status === 'active')).toBe(true)
+          expect(states.some((s) => s.status === 'active')).toBe(true)
+        }
+        for (const state of states.filter((s) => s.status === 'paused')) {
+          expect(state.numberCards.length + state.modifiers.length).toBe(0)
+          expect(state.secondChance).toBeNull()
         }
       }
 
@@ -224,4 +350,18 @@ describe('timeouts in a whole game', () => {
       expect(session.history.some((e) => e.kind === 'timeout')).toBe(true)
     },
   )
+
+  it('sits players out now and then across these games', () => {
+    let paused = 0
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const rng = new SeededRandom(seed)
+      let session = createSession({ random: rng, now }, ['J1', 'J2', 'J3', 'J4'])
+      const timeouts: number[] = []
+      for (let i = 0; i < 6000 && session.game.phase !== 'finished'; i += 1) {
+        session = step(session, rng, timeouts)
+      }
+      paused += session.history.filter((e) => e.kind === 'paused').length
+    }
+    expect(paused).toBeGreaterThan(0)
+  })
 })

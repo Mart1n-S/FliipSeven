@@ -13,20 +13,32 @@ import type { GamePhase } from '@/domain/value-objects/GamePhase'
  * Initialises an empty PlayerRoundState for every player and sets the
  * active player to the seat immediately to the left of the dealer
  * (= dealer asks each player in turn, dealer plays last).
+ *
+ * `paused` (online play): seats that sit this round out. They get no card
+ * and the turn never comes to them. Ignored when it would leave nobody
+ * to play.
  */
-export function startRound(game: GameState): GameState {
+export function startRound(game: GameState, paused: readonly number[] = []): GameState {
   if (game.phase !== 'setup' && game.phase !== 'between-rounds') {
     throw new Error(`Cannot start a new round from phase ${game.phase}.`)
   }
 
   const n = game.players.length
-  const playerStates = game.players.map((player) => createPlayerRoundState(player.id))
+  const sitsOut = (seat: number): boolean =>
+    paused.includes(seat) && game.players.some((_, i) => !paused.includes(i))
+  const playerStates = game.players.map((player, seat) =>
+    sitsOut(seat)
+      ? { ...createPlayerRoundState(player.id), status: 'paused' as const }
+      : createPlayerRoundState(player.id),
+  )
   const startSeat = (game.dealerIndex + 1) % n
   // Initial deal goes around the table starting from the seat left of
   // the dealer. The dealer is dealt to last (per the rule book).
-  const dealQueue = Array.from({ length: n }, (_, i) => (startSeat + i) % n)
+  const dealQueue = Array.from({ length: n }, (_, i) => (startSeat + i) % n).filter(
+    (seat) => !sitsOut(seat),
+  )
 
-  const round: RoundState = { playerStates, activePlayerIndex: startSeat }
+  const round: RoundState = { playerStates, activePlayerIndex: dealQueue[0] ?? startSeat }
 
   return {
     ...game,

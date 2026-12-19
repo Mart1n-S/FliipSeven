@@ -19,6 +19,21 @@ const ACTION_LABEL = {
 
 type Icon = 'cross' | 'star' | 'padlock' | 'heart' | 'three' | 'flag' | 'empty' | 'clock'
 
+/** What happened when the time ran out. */
+function timeoutText(e: Extract<GameEvent, { kind: 'timeout' }>): string {
+  const card = `La carte ${e.card === null ? 'spéciale' : ACTION_LABEL[e.card.action]}`
+  switch (e.outcome) {
+    case 'drew':
+      return `Une carte est piochée pour ${e.playerPseudo}.`
+    case 'stayed':
+      return `${e.playerPseudo} s'arrête et garde ses points.`
+    case 'took':
+      return `${card} revient à ${e.playerPseudo}.`
+    case 'gave':
+      return `${card} va à ${e.targetPseudo ?? ''}.`
+  }
+}
+
 /**
  * Per-kind banner data: a short headline, one line of detail, the tint
  * of the banner and the icon shown in its colored tile.
@@ -108,12 +123,7 @@ const style = computed<BannerStyle>(() => {
     case 'timeout':
       return {
         headline: `Temps écoulé pour ${e.playerPseudo}`,
-        sub:
-          e.outcome === 'skipped'
-            ? 'Le tour passe à la personne suivante.'
-            : e.outcome === 'stayed'
-              ? `${e.playerPseudo} s'arrête et garde ses points.`
-              : `La carte ${e.card === null ? '' : `${ACTION_LABEL[e.card.action]} `}est défaussée.`,
+        sub: timeoutText(e),
         icon: 'clock',
         ...BLUE,
       }

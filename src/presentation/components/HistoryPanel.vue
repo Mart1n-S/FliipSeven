@@ -25,6 +25,21 @@ const ACTION_NAME = {
   'second-chance': 'Seconde Chance',
 } as const
 
+/** What happened when the time ran out. */
+function timeoutLine(entry: Extract<HistoryEntry, { kind: 'timeout' }>): string {
+  const card = `la carte ${entry.card === null ? 'spéciale' : ACTION_NAME[entry.card.action]}`
+  switch (entry.outcome) {
+    case 'drew':
+      return `une carte est piochée pour ${entry.playerPseudo}`
+    case 'stayed':
+      return `${entry.playerPseudo} s'arrête d'office`
+    case 'took':
+      return `${card} revient à ${entry.playerPseudo}`
+    case 'gave':
+      return `${card} de ${entry.playerPseudo} va à ${entry.targetPseudo ?? '-'}`
+  }
+}
+
 function describe(entry: HistoryEntry): string {
   switch (entry.kind) {
     case 'round-start':
@@ -72,12 +87,9 @@ function describe(entry: HistoryEntry): string {
     case 'player-left':
       return `${entry.playerPseudo} quitte la partie`
     case 'timeout':
-      if (entry.outcome === 'skipped') return `Temps écoulé : ${entry.playerPseudo} passe son tour`
-      if (entry.outcome === 'stayed')
-        return `Temps écoulé : ${entry.playerPseudo} s'arrête d'office`
-      return entry.card === null
-        ? `Temps écoulé : la carte de ${entry.playerPseudo} est défaussée`
-        : `Temps écoulé : la carte ${ACTION_NAME[entry.card.action]} de ${entry.playerPseudo} est défaussée`
+      return `Temps écoulé : ${timeoutLine(entry)}`
+    case 'paused':
+      return `${entry.playerPseudo} ne joue pas cette manche (toujours hors ligne)`
     default: {
       const _exhaustive: never = entry
       return String(_exhaustive)
@@ -106,6 +118,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
   'deck-empty': 'text-accent-info-text',
   'player-left': 'text-text-tertiary',
   timeout: 'text-accent-info-text',
+  paused: 'text-text-tertiary',
 }
 </script>
 

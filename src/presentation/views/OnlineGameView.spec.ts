@@ -3,8 +3,12 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import { sessionTimeout, type Session } from '@/application/session/GameSession'
-import type { FreezeCard } from '@/domain/entities/Card'
+import {
+  sessionStartNextRound,
+  sessionTimeout,
+  type Session,
+} from '@/application/session/GameSession'
+import type { ActionCard, FreezeCard } from '@/domain/entities/Card'
 import { createCardId } from '@/domain/value-objects/CardId'
 import type { GameUpdate, PublicGame } from '@/infrastructure/multiplayer/protocol'
 import { browserMultiplayerStorage } from '@/infrastructure/multiplayer/seatStorage'
@@ -78,15 +82,20 @@ async function show(session: Session, overrides: Partial<PublicGame> = {}): Prom
   await flushPromises()
 }
 
-/** The same game, with a special card waiting for its player to be chosen. */
-async function showChoice(originIndex: number, overrides: Partial<PublicGame> = {}): Promise<void> {
-  const freeze: FreezeCard = {
-    id: createCardId('action-freeze-test'),
-    kind: 'action',
-    action: 'freeze',
-  }
+const FREEZE: FreezeCard = {
+  id: createCardId('action-freeze-test'),
+  kind: 'action',
+  action: 'freeze',
+}
+
+/** The same game, with a special card (a Stop) waiting for its player to be chosen. */
+async function showChoice(
+  originIndex: number,
+  overrides: Partial<PublicGame> = {},
+  card: ActionCard = FREEZE,
+): Promise<void> {
   const update = updateTo(dealtSession(), 0, overrides)
-  const table = { ...update.game.table, pendingAction: { card: freeze, originIndex } }
+  const table = { ...update.game.table, pendingAction: { card, originIndex } }
   server.push.game({ ...update, game: { ...update.game, table } })
   await flushPromises()
 }
@@ -242,10 +251,35 @@ describe('OnlineGameView: time to play', () => {
   it('says whose time ran out and what it cost', async () => {
     const { wrapper } = await seated('Léa')
     await show(dealtSession())
-    await show(sessionTimeout({}, dealtSession(), 0))
+    await show(sessionTimeout({ random: { nextInt: () => 0 } }, dealtSession(), 0))
 
     expect(wrapper.text()).toContain('Temps écoulé pour Tom')
-    expect(wrapper.text()).toContain('Le tour passe à la personne suivante.')
+    expect(wrapper.text()).toContain('Une carte est piochée pour Tom.')
+    wrapper.unmount()
+  })
+
+  it('shows everyone the time left to the player choosing who receives a card', async () => {
+    // Tom's turn, but Léa drew a card to give: the game waits for her.
+    const { wrapper } = await seated('Tom')
+    await showChoice(0, { clock: { totalMs: 20_000, leftMs: 12_000 } })
+
+    expect(wrapper.get('[data-testid="choosing"] [data-testid="turn-timer"]').text()).toBe('12 s')
+    // One countdown on the screen: none in the action bar.
+    expect(wrapper.findAll('[data-testid="turn-timer"]')).toHaveLength(1)
+    expect(rows(wrapper)[0]!.attributes('aria-current')).toBe('true')
+    expect(rows(wrapper)[1]!.attributes('aria-current')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('shows a player sitting the round out', async () => {
+    const { wrapper } = await seated('Léa')
+    const over = stayed(stayed(dealtSession()))
+    await show(sessionStartNextRound({}, over, [1]))
+
+    const tom = rows(wrapper)[1]!
+    expect(tom.text()).toContain('En pause')
+    expect(tom.text()).toContain('Ne joue pas cette manche')
+    expect(rows(wrapper)[0]!.text()).not.toContain('En pause')
     wrapper.unmount()
   })
 })
@@ -259,8 +293,24 @@ describe('OnlineGameView: choosing who receives a card', () => {
     expect(choosing.text()).toMatch(/Tom\s*choisit qui reçoit la carte Stop/)
     expect(choosing.text()).toContain('sort de la manche et garde ses points')
     expect(choosing.find('img').exists()).toBe(true)
+    expect(choosing.classes()).toContain('target-freeze')
     expect(wrapper.findAll('[data-testid="targetable"]')).toHaveLength(2)
+    // In the color of the Stop card, the glow going from one to the next.
+    const [first, second] = rows(wrapper)
+    expect(first!.classes()).toEqual(expect.arrayContaining(['target-glow', 'target-freeze']))
+    expect(first!.attributes('style')).toContain('animation-delay: 0s')
+    expect(second!.attributes('style')).toContain('animation-delay: 0.8s')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('takes the color of a Trois à la suite for its possible players', async () => {
+    const { wrapper } = await seated('Léa')
+    const three: ActionCard = { id: createCardId('three'), kind: 'action', action: 'flip-three' }
+    await showChoice(1, {}, three)
+
+    expect(wrapper.get('[data-testid="choosing"]').classes()).toContain('target-flip-three')
+    for (const row of rows(wrapper)) expect(row.classes()).toContain('target-flip-three')
     wrapper.unmount()
   })
 
