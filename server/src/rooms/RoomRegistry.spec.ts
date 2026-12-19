@@ -194,6 +194,115 @@ describe('RoomRegistry: starting', () => {
   })
 })
 
+describe('RoomRegistry: playing', () => {
+  /** A started game, the deal played by the server. */
+  function startedGame(...guests: string[]) {
+    const table = roomWith(...guests)
+    value(registry.start(table.room.id, table.host.id, { random: zero }))
+    while (registry.autoStep(table.room.id, { random: zero }) !== null) {
+      // the server deals
+    }
+    return table
+  }
+
+  /** The member whose turn it is, from the seat the game names. */
+  function activeMember(room: Room): string {
+    return room.seats[room.session!.game.round!.activePlayerIndex]!
+  }
+
+  /** End the round: everyone still in it stops. */
+  function finishRound(room: Room): void {
+    while (room.session!.game.phase === 'in-round') {
+      if (registry.autoStep(room.id, { random: zero }) !== null) continue
+      value(registry.play(room.id, activeMember(room), { kind: 'stay' }, { random: zero }))
+    }
+  }
+
+  it('seats the players in join order and shows the game without the deck', () => {
+    const { room, host, members } = startedGame('Tom')
+    expect(room.seats).toEqual([host.id, members[0]!.id])
+
+    const game = registry.toPublicGame(room)!
+    expect(game.table.players.map((p) => p.pseudo)).toEqual(['Léa', 'Tom'])
+    expect(game.deckSize).toBe(room.session!.game.deck.length)
+    expect(game.table).not.toHaveProperty('deck')
+    expect(game.table).not.toHaveProperty('discard')
+    expect(JSON.stringify(game)).not.toContain(JSON.stringify(room.session!.game.deck[0]))
+  })
+
+  it('only lets the player whose turn it is play', () => {
+    const { room } = startedGame('Tom')
+    const active = activeMember(room)
+    const other = room.seats.find((id) => id !== active)!
+
+    expect(registry.play(room.id, other, { kind: 'stay' }, { random: zero })).toEqual({
+      ok: false,
+      error: 'NOT_YOUR_TURN',
+    })
+    value(registry.play(room.id, active, { kind: 'stay' }, { random: zero }))
+    expect(registry.play(room.id, 'member-404', { kind: 'stay' }, { random: zero })).toEqual({
+      ok: false,
+      error: 'UNKNOWN_MEMBER',
+    })
+  })
+
+  it('starts the next round once every connected player is ready', () => {
+    const { room, host, members } = startedGame('Tom', 'Inès')
+    finishRound(room)
+    expect(room.session!.game.phase).toBe('between-rounds')
+
+    value(registry.ready(room.id, host.id))
+    value(registry.ready(room.id, members[0]!.id))
+    expect(registry.toPublicGame(room)!.ready).toEqual([host.id, members[0]!.id])
+    expect(room.session!.game.phase).toBe('between-rounds')
+
+    // Inès is gone: she no longer holds the others up.
+    registry.setConnected(room.id, members[1]!.id, false)
+    expect(room.session!.game.phase).toBe('in-round')
+    expect(room.session!.game.roundNumber).toBe(2)
+    expect(registry.toPublicGame(room)!.ready).toEqual([])
+  })
+
+  it('refuses "ready" during a round', () => {
+    const { room, host } = startedGame('Tom')
+    expect(registry.ready(room.id, host.id)).toEqual({ ok: false, error: 'MOVE_NOT_ALLOWED' })
+  })
+
+  it('starts the next round when the last player not ready quits', () => {
+    const { room, host, members } = startedGame('Tom', 'Inès')
+    finishRound(room)
+    value(registry.ready(room.id, host.id))
+    value(registry.ready(room.id, members[0]!.id))
+
+    value(registry.quit(room.id, members[1]!.id))
+
+    expect(room.session!.game.phase).toBe('in-round')
+    expect(room.seats).toEqual([host.id, members[0]!.id])
+  })
+
+  it('brings everyone back to the waiting room once the game is over, on the host only', () => {
+    const { room, host, members } = startedGame('Tom')
+    expect(registry.replay(room.id, host.id)).toEqual({ ok: false, error: 'MOVE_NOT_ALLOWED' })
+    room.session = { ...room.session!, game: { ...room.session!.game, phase: 'finished' } }
+
+    expect(registry.replay(room.id, members[0]!.id)).toEqual({ ok: false, error: 'NOT_HOST' })
+    value(registry.replay(room.id, host.id))
+
+    expect(room.phase).toBe('lobby')
+    expect(room.session).toBeNull()
+    expect(registry.toPublicGame(room)).toBeNull()
+    // The same code opens the room again.
+    expect(value(registry.join(room.code, 'Inès')).room).toBe(room)
+  })
+
+  it('keeps the seat of a player who quits a finished game, without their membership', () => {
+    const { room, members } = startedGame('Tom')
+    room.session = { ...room.session!, game: { ...room.session!.game, phase: 'finished' } }
+    value(registry.quit(room.id, members[0]!.id))
+    expect(registry.toPublicGame(room)!.seats).toEqual([room.hostId, null])
+  })
+})
+
 describe('RoomRegistry: leaving and housekeeping', () => {
   it('passes the host role on when the host leaves the waiting room', () => {
     const { room, host, members } = roomWith('Tom', 'Inès')

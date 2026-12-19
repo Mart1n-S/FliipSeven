@@ -8,6 +8,7 @@ import type { ServerConfig } from './config'
 import { createHttpHandler } from './http'
 import { silentLogger, type Logger } from './log'
 import { guardedParser } from './net/guardedParser'
+import type { Pacing } from './game/table'
 import { attachRoomSockets, type Flip7Io, type Limits } from './net/roomSockets'
 import { RoomRegistry, type RegistryOptions } from './rooms/RoomRegistry'
 
@@ -31,6 +32,8 @@ export interface ServerDeps {
   readonly logger?: Logger
   readonly random?: RandomProvider
   readonly limits?: Partial<Limits>
+  /** How fast the server plays its own steps (the deal...). */
+  readonly pacing?: Partial<Pacing>
   readonly registry?: Partial<
     Pick<RegistryOptions, 'now' | 'ids' | 'emptyRoomTtlMs' | 'hostGraceMs'>
   >
@@ -84,6 +87,7 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
     trustProxy: config.trustProxy,
     isDraining: () => draining,
     limits: deps.limits,
+    pacing: deps.pacing,
   })
 
   const sweepTimer = setInterval(() => rooms.sweep(), deps.sweepIntervalMs ?? 60_000)
@@ -91,6 +95,7 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
 
   function close(): Promise<void> {
     clearInterval(sweepTimer)
+    rooms.stop()
     return new Promise((resolve) => {
       // Closes every connection, then the HTTP server underneath.
       void io.close(() => resolve())

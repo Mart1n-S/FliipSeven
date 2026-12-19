@@ -3,7 +3,9 @@ import type {
   Credentials,
   JoinRoomRequest,
   KickRequest,
+  ResolveRequest,
 } from '@/infrastructure/multiplayer/protocol'
+import { MAX_PLAYERS } from '@/domain/rules/game'
 
 /**
  * Checks of every payload a phone sends. TypeScript types say nothing at
@@ -63,6 +65,13 @@ export function parseKick(raw: unknown): KickRequest | null {
 }
 
 /** Messages that carry nothing: an empty object (or nothing at all). */
+export function parseResolve(raw: unknown): ResolveRequest | null {
+  if (!isObject(raw) || !onlyKeys(raw, ['target'])) return null
+  const target = raw.target
+  if (typeof target !== 'number' || !Number.isInteger(target)) return null
+  return target >= 0 && target < MAX_PLAYERS ? { target } : null
+}
+
 export function parseEmpty(raw: unknown): Record<string, never> | null {
   if (raw === undefined || raw === null) return {}
   return isObject(raw) && Object.keys(raw).length === 0 ? {} : null

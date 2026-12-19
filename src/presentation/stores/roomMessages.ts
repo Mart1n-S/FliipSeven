@@ -18,6 +18,8 @@ const ERROR_MESSAGES: Record<RequestError, string> = {
   PLAYER_DISCONNECTED:
     'Tout le monde doit être connecté pour lancer : attends les absents ou retire-les.',
   UNKNOWN_MEMBER: "Ce joueur n'est plus dans la salle.",
+  NOT_YOUR_TURN: "Ce n'est pas ton tour.",
+  MOVE_NOT_ALLOWED: "Ce coup n'est plus possible : la table vient de changer.",
 }
 
 const EXIT_MESSAGES: Record<ExitReason, string> = {

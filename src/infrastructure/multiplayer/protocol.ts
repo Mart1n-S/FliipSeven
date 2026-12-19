@@ -1,3 +1,8 @@
+import type { GameEvent, RoundEndSummary } from '@/application/session/GameSession'
+import type { HistoryEntry } from '@/application/session/journal'
+import type { GameState } from '@/domain/entities/GameState'
+import type { CardId } from '@/domain/value-objects/CardId'
+
 /**
  * What the phones and the multiplayer server say to each other.
  *
@@ -96,6 +101,10 @@ export type ErrorCode =
   | 'NOT_ENOUGH_PLAYERS'
   | 'PLAYER_DISCONNECTED'
   | 'UNKNOWN_MEMBER'
+  /** Someone else must play now. */
+  | 'NOT_YOUR_TURN'
+  /** The table does not allow this move (anymore): a card was drawn meanwhile... */
+  | 'MOVE_NOT_ALLOWED'
 
 export type Ack<T> =
   | { readonly ok: true; readonly data: T }
@@ -116,6 +125,47 @@ export interface KickRequest {
   readonly changeCode: boolean
 }
 
+/** The game as it lies on the table: everything but the cards of the deck and the discard pile. */
+export type TableState = Omit<GameState, 'deck' | 'discard'>
+
+/**
+ * A game as every phone sees it. The order of the deck never leaves the
+ * server: only how many cards are left.
+ */
+export interface PublicGame {
+  readonly table: TableState
+  readonly deckSize: number
+  readonly discardSize: number
+  readonly lastEvent: GameEvent | null
+  readonly lastDrawnCardId: CardId | null
+  /** Points of each seat in the round that just ended. */
+  readonly lastRoundScores: readonly number[] | null
+  readonly lastRoundEnd: RoundEndSummary | null
+  /**
+   * The member at each seat of `table.players`. `null` for a player who
+   * left once the game was over (the results keep their name).
+   */
+  readonly seats: readonly (string | null)[]
+  /** Between rounds: the members ready for the next round. */
+  readonly ready: readonly string[]
+}
+
+/**
+ * A new state of the game, with the journal entries written since the
+ * previous one: `entries` continue the journal from entry number `from`
+ * (`0`: the whole journal).
+ */
+export interface GameUpdate {
+  readonly game: PublicGame
+  readonly from: number
+  readonly entries: readonly HistoryEntry[]
+}
+
+export interface ResolveRequest {
+  /** Seat of the player who receives the card. */
+  readonly target: number
+}
+
 /** Messages a phone sends. Each one is answered through the acknowledgement callback. */
 export interface ClientToServerEvents {
   'room:create': (req: CreateRoomRequest, ack: (res: Ack<JoinResult>) => void) => void
@@ -131,6 +181,18 @@ export interface ClientToServerEvents {
    * any connection, including one that holds no seat yet.
    */
   'room:quit': (req: Credentials, ack: (res: Ack<null>) => void) => void
+  /** On their turn: draw a card. */
+  'game:draw': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
+  /** On their turn: stop and keep the points. */
+  'game:stay': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
+  /** Give the special card just drawn to one of the possible players. */
+  'game:resolve': (req: ResolveRequest, ack: (res: Ack<null>) => void) => void
+  /** Between rounds: ready for the next one. It starts once everyone connected is. */
+  'game:ready': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
+  /** The host, once the game is over: everyone goes back to the waiting room. */
+  'game:replay': (req: Record<string, never>, ack: (res: Ack<null>) => void) => void
+  /** The whole game again, journal included (the phone missed an update). */
+  'game:sync': (req: Record<string, never>, ack: (res: Ack<GameUpdate>) => void) => void
 }
 
 export type ClosedReason =
@@ -149,6 +211,8 @@ export interface ServerToClientEvents {
   'room:state': (room: PublicRoom) => void
   /** This phone is no longer in the room. */
   'room:closed': (reason: ClosedReason) => void
+  /** The game changed (a card, a turn, a round...). */
+  'game:state': (update: GameUpdate) => void
   /** The server is being updated: no new room or game until it is back. */
   'server:draining': () => void
 }
