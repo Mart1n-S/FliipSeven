@@ -19,6 +19,8 @@ export interface TargetChoice {
   readonly hand: PlayerHandSnapshot
   /** The player who drew the card (targeting oneself is allowed). */
   readonly isOrigin: boolean
+  /** Online: the player of this phone. */
+  readonly isYou: boolean
 }
 
 /**
@@ -37,6 +39,8 @@ const AUTO_RESOLVE_DELAY_MS = 900
 export function targetChoices(
   game: Pick<VisibleGame, 'players' | 'round'>,
   pending: PendingActionContext | null,
+  /** Online: the seat of this phone's player. */
+  you: number | null = null,
 ): TargetChoice[] {
   const round = game.round
   if (round === null || pending === null) return []
@@ -52,6 +56,7 @@ export function targetChoices(
         total: player.totalScore,
         hand: snapshotHand(state),
         isOrigin: index === pending.originIndex,
+        isYou: index === you,
       }
     })
     .filter((c): c is TargetChoice => c !== null)

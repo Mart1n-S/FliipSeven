@@ -37,8 +37,8 @@ afterEach(async () => {
   server = null
 })
 
-async function start(): Promise<Flip7Server> {
-  server = createFlip7Server(loadConfig({}), { random: zero, pacing: INSTANT })
+async function start(pacing = INSTANT): Promise<Flip7Server> {
+  server = createFlip7Server(loadConfig({}), { random: zero, pacing })
   baseUrl = `http://localhost:${await server.listen(0)}`
   return server
 }
@@ -103,8 +103,8 @@ const turnOf = (game: PublicGame): Turn => currentTurn(game.table)
 const settled = (game: PublicGame) => turnOf(game).kind !== 'auto'
 
 /** Léa (host) and Tom in a started game, the deal over. */
-async function gameForTwo() {
-  await start()
+async function gameForTwo(pacing = INSTANT) {
+  await start(pacing)
   const lea = await phone()
   const created: JoinResult = data(await call(lea, 'room:create', { pseudo: 'Léa' }))
   lea.memberId = created.credentials.memberId
@@ -221,6 +221,23 @@ describe('online game', () => {
 
     await back
     expect(await call(tom, 'game:draw', {})).toEqual({ ok: false, error: 'MOVE_NOT_ALLOWED' })
+  })
+
+  it('lets nobody play on while a big moment plays on the phones', async () => {
+    const { lea, tom } = await gameForTwo({ ...INSTANT, highlightMs: 60_000 })
+
+    // Players draw until one of them is eliminated (the deck is not shuffled).
+    for (let draws = 0; !lea.journal.some((e) => e.kind === 'bust'); draws += 1) {
+      if (draws === 10) throw new Error('nobody was eliminated')
+      const [player] = whoPlays(lea, tom)
+      const before = lea.journal.length
+      data(await call(player, 'game:draw', {}))
+      await until(lea, () => lea.journal.length > before)
+    }
+
+    const [next] = whoPlays(lea, tom)
+    expect(await call(next, 'game:draw', {})).toEqual({ ok: false, error: 'TOO_EARLY' })
+    expect(await call(next, 'game:stay', {})).toEqual({ ok: false, error: 'TOO_EARLY' })
   })
 
   it('refuses a malformed move', async () => {

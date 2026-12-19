@@ -522,6 +522,28 @@ body {
   }
 }
 
+/*
+ * Online: the players who may receive the card someone is choosing for.
+ * The ring is part of the shadow, so the pulse does not erase it.
+ */
+@keyframes target-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--color-accent-info),
+      0 0 0 2px color-mix(in srgb, var(--color-accent-info) 50%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px var(--color-accent-info),
+      0 0 0 9px color-mix(in srgb, var(--color-accent-info) 0%, transparent);
+  }
+}
+.target-pulse {
+  box-shadow: 0 0 0 2px var(--color-accent-info);
+  animation: target-pulse 1.6s ease-in-out infinite;
+}
+
 /* Respect users who ask for less motion: keep things instant. */
 @media (prefers-reduced-motion: reduce) {
   /* The splash animations are set inline, hence !important. */
@@ -530,6 +552,7 @@ body {
     animation: none !important;
   }
   .card-flash-in,
+  .target-pulse,
   .anim-float,
   .anim-twinkle,
   .anim-pulse,

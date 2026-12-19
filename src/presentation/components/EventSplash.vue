@@ -4,9 +4,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CardView from '@/presentation/components/CardView.vue'
 import { SPLASH_DURATION_MS, type Splash } from '@/presentation/composables/useEventSplash'
 
-const props = defineProps<{
-  splash: Splash
-}>()
+const props = withDefaults(
+  defineProps<{
+    splash: Splash
+    /**
+     * Online, the same short time on every phone, imposed by the server
+     * (ms); by default, each moment's own time.
+     */
+    durationMs?: number | null
+    /** Online, nobody skips: the game waits for everyone to have seen it. */
+    skippable?: boolean
+  }>(),
+  { durationMs: null, skippable: true },
+)
 
 const emit = defineEmits<{
   done: []
@@ -14,7 +24,7 @@ const emit = defineEmits<{
 
 let timer: ReturnType<typeof setTimeout> | null = null
 
-const duration = computed(() => SPLASH_DURATION_MS[props.splash.kind])
+const duration = computed(() => props.durationMs ?? SPLASH_DURATION_MS[props.splash.kind])
 /** Bumped on every (re)start so the countdown bar restarts with the clock. */
 const run = ref(0)
 
@@ -35,7 +45,7 @@ onBeforeUnmount(() => {
 })
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if (event.key === 'Escape') emit('done')
+  if (event.key === 'Escape' && props.skippable) emit('done')
 })
 
 const isTouch = useMediaQuery('(pointer: coarse)')
@@ -465,7 +475,7 @@ const stopDetail = computed(() => {
       class="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))]"
       aria-hidden="true"
     >
-      <p class="text-[13px] font-medium text-[#9591b6]">
+      <p v-if="skippable" class="text-[13px] font-medium text-[#9591b6]">
         {{ isTouch ? "Touchez l'écran pour continuer" : 'Cliquez pour continuer' }}
       </p>
       <span class="block h-1 w-36 overflow-hidden rounded-full bg-white/12">
@@ -478,8 +488,9 @@ const stopDetail = computed(() => {
       </span>
     </div>
 
-    <!-- Any tap skips the animation. -->
+    <!-- Any tap skips the animation (online, a tap does nothing: everyone waits). -->
     <button
+      v-if="skippable"
       type="button"
       class="absolute inset-0 z-10 cursor-pointer"
       aria-label="Passer l'animation"

@@ -105,6 +105,8 @@ export type ErrorCode =
   | 'NOT_YOUR_TURN'
   /** The table does not allow this move (anymore): a card was drawn meanwhile... */
   | 'MOVE_NOT_ALLOWED'
+  /** The animation of a big moment is still playing on the phones. */
+  | 'TOO_EARLY'
 
 export type Ack<T> =
   | { readonly ok: true; readonly data: T }
@@ -216,3 +218,11 @@ export interface ServerToClientEvents {
 
 /** Path of the Socket.IO endpoint, the same in development and in production. */
 export const SOCKET_PATH = '/socket.io/'
+
+/**
+ * How long the animation of a big moment (elimination, Flip 7, Stop,
+ * Seconde Chance, Trois à la suite) plays online, the same on every phone
+ * (ms). The server holds the game that long: no card comes, no move is
+ * accepted, so nobody misses what happens next.
+ */
+export const HIGHLIGHT_MS = 4000

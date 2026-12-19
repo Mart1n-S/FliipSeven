@@ -122,6 +122,28 @@ describe('EventSplash', () => {
     wrapper.unmount()
   })
 
+  it('online, lasts the time the server holds the game, and nobody can skip it', async () => {
+    const wrapper = mount(EventSplash, {
+      props: {
+        splash: { kind: 'stop', pseudo: 'Mo', points: 3 },
+        durationMs: 4000,
+        skippable: false,
+      },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('button[aria-label="Passer l\'animation"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/pour continuer/)
+    expect(wrapper.get('[data-testid="splash-countdown"]').attributes('style')).toContain('4000ms')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    vi.advanceTimersByTime(3999)
+    expect(wrapper.emitted('done')).toBeUndefined()
+
+    vi.advanceTimersByTime(1)
+    expect(wrapper.emitted('done')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('restarts the clock when a new moment replaces the current one', async () => {
     const wrapper = mount(EventSplash, { props: { splash: { kind: 'three', pseudo: 'Mo' } } })
 

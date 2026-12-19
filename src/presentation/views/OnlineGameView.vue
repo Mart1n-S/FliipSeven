@@ -2,8 +2,10 @@
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isTieBreakRound } from '@/domain/rules/game'
+import { HIGHLIGHT_MS } from '@/infrastructure/multiplayer/protocol'
 import type { Reply } from '@/infrastructure/multiplayer/socketClient'
 import ActionBar from '@/presentation/components/ActionBar.vue'
+import CardView from '@/presentation/components/CardView.vue'
 import ConfirmDialog from '@/presentation/components/ConfirmDialog.vue'
 import EventBanner from '@/presentation/components/EventBanner.vue'
 import EventSplash from '@/presentation/components/EventSplash.vue'
@@ -50,6 +52,13 @@ const ACTION_LABEL = {
   freeze: 'Stop',
   'flip-three': 'Trois à la suite',
   'second-chance': 'Seconde Chance',
+} as const
+
+/** What the card does to the player who receives it. */
+const ACTION_EFFECT = {
+  freeze: 'La personne choisie sort de la manche et garde ses points.',
+  'flip-three': 'La personne choisie reçoit les 3 prochaines cartes.',
+  'second-chance': 'La personne choisie pourra annuler son prochain doublon.',
 } as const
 
 const table = computed(() => game.value?.table ?? null)
@@ -100,8 +109,12 @@ const othersChoice = computed(() => {
     return null
   }
   const card = pending.card
-  const label = card.kind === 'action' ? ACTION_LABEL[card.action] : ''
-  return { pseudo: pseudoAt(current.seat), label }
+  return {
+    card,
+    pseudo: pseudoAt(current.seat),
+    label: ACTION_LABEL[card.action],
+    effect: ACTION_EFFECT[card.action],
+  }
 })
 
 const targetable = computed<readonly number[]>(() =>
@@ -119,7 +132,7 @@ const turnSeat = computed<number | null>(() => {
 const choices = computed(() =>
   table.value === null || !myChoice.value
     ? []
-    : targetChoices(table.value, table.value.pendingAction),
+    : targetChoices(table.value, table.value.pendingAction, mySeat.value),
 )
 
 // ----- moves ---------------------------------------------------------
@@ -233,20 +246,29 @@ function goHome(): void {
 
     <Transition name="banner">
       <EventBanner
-        v-if="game.lastEvent && isInRound && eventKey !== dismissedEvent"
+        v-if="game.lastEvent && isInRound && !othersChoice && eventKey !== dismissedEvent"
         :event="game.lastEvent"
         @dismiss="dismissedEvent = eventKey"
       />
     </Transition>
 
-    <p
+    <!-- Someone drew a special card to give: it is shown big on every other phone. -->
+    <section
       v-if="othersChoice"
-      class="mx-4 mt-3 rounded-xl bg-accent-info/12 px-3 py-2 text-sm text-accent-info-text lg:mx-auto lg:w-full lg:max-w-[65rem]"
+      class="mx-4 mt-3 flex items-center gap-4 rounded-2xl bg-accent-info/12 px-4 py-3 ring-1 ring-accent-info/40 lg:mx-auto lg:w-full lg:max-w-[65rem]"
+      style="animation: fx-rise 0.35s ease-out both"
+      role="status"
       data-testid="choosing"
     >
-      <span class="font-semibold">{{ othersChoice.pseudo }}</span> choisit qui reçoit la carte
-      {{ othersChoice.label }}…
-    </p>
+      <CardView :card="othersChoice.card" size="md" class="shrink-0 -rotate-6" />
+      <div class="min-w-0">
+        <p class="text-[15px] text-text-primary">
+          <span class="font-semibold">{{ othersChoice.pseudo }}</span> choisit qui reçoit la carte
+          {{ othersChoice.label }}…
+        </p>
+        <p class="mt-1 text-[13px] text-text-secondary">{{ othersChoice.effect }}</p>
+      </div>
+    </section>
 
     <p
       v-else-if="!table.pendingAction && table.forcedDraws"
@@ -285,6 +307,9 @@ function goHome(): void {
         :is-you="index === mySeat"
         :away="isAway(index)"
         :targetable="targetable.includes(index)"
+        :forced-remaining="
+          table.forcedDraws?.targetIndex === index ? table.forcedDraws.remaining : null
+        "
         :data-seat="index"
       />
     </section>
@@ -314,6 +339,7 @@ function goHome(): void {
       :next-label="amReady ? 'En attente des autres…' : 'Manche suivante'"
       :next-disabled="amReady || busy || !online"
       :waiting-text="waitingText"
+      :you="mySeat"
       @next="play(store.ready)"
     />
 
@@ -322,6 +348,7 @@ function goHome(): void {
       :game="table"
       :can-replay="isHost"
       :replay-note="replayNote"
+      :you="mySeat"
       @replay="play(store.replay)"
       @home="confirmHome = true"
     />
@@ -330,7 +357,7 @@ function goHome(): void {
       v-if="isInRound && turnSeat !== null"
       :current-pseudo="pseudoAt(turnSeat)"
       :current-seat="turnSeat"
-      :disabled="busy || !online"
+      :disabled="busy || !online || isSplashPlaying"
       :your-turn="myTurn"
       @draw="play(store.draw)"
       @stay="play(store.stay)"
@@ -338,7 +365,7 @@ function goHome(): void {
 
     <Transition name="sheet">
       <TargetSelectorModal
-        v-if="myChoice && table.pendingAction"
+        v-if="myChoice && table.pendingAction && !isSplashPlaying"
         :card="table.pendingAction.card"
         :origin-pseudo="pseudoAt(table.pendingAction.originIndex)"
         :choices="choices"
@@ -362,6 +389,12 @@ function goHome(): void {
       <HistoryPanel v-if="showHistory" :entries="history" @close="showHistory = false" />
     </Transition>
 
-    <EventSplash v-if="splash" :splash="splash" @done="dismissSplash" />
+    <EventSplash
+      v-if="splash"
+      :splash="splash"
+      :duration-ms="HIGHLIGHT_MS"
+      :skippable="false"
+      @done="dismissSplash"
+    />
   </main>
 </template>

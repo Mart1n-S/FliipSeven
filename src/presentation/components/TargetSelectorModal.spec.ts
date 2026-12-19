@@ -12,6 +12,7 @@ describe('TargetSelectorModal', () => {
       roundScore: 12,
       total: 64,
       isOrigin: true,
+      isYou: false,
       hand: {
         numberCards: [
           { id: createCardId('number-5-0'), kind: 'number' as const, value: 5 as const },
@@ -21,7 +22,15 @@ describe('TargetSelectorModal', () => {
         secondChance: null,
       },
     },
-    { index: 1, pseudo: 'Bob', roundScore: 30, total: 110, isOrigin: false, hand: emptyHand },
+    {
+      index: 1,
+      pseudo: 'Bob',
+      roundScore: 30,
+      total: 110,
+      isOrigin: false,
+      isYou: false,
+      hand: emptyHand,
+    },
   ]
 
   it('explains that the target of a Stop card keeps their points', () => {

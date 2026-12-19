@@ -9,7 +9,7 @@ import type { HistoryEntry } from '@/application/session/journal'
 import { currentTurn, type Turn } from '@/application/session/turn'
 import { isFlipThreeCard, isSecondChanceCard } from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
-import type { ErrorCode } from '@/infrastructure/multiplayer/protocol'
+import { HIGHLIGHT_MS, type ErrorCode } from '@/infrastructure/multiplayer/protocol'
 
 /*
  * The table of an online game: what each player may do, and what the
@@ -94,7 +94,7 @@ export const DEFAULT_PACING: Pacing = {
   dealMs: 600,
   forcedDrawMs: 900,
   resolveMs: 900,
-  highlightMs: 3500,
+  highlightMs: HIGHLIGHT_MS,
 }
 
 /**
