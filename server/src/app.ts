@@ -54,13 +54,16 @@ const PING_TIMEOUT_MS = 20_000
 const MAX_MESSAGE_BYTES = 16 * 1024
 
 /**
- * Connections the server takes at once: every seat of every room, plus a
- * quarter for the phones still on the home screen or coming back. Memory
- * follows the connections (about 35 KB each, measured), so this is what
- * keeps the server under the memory limit of its container.
+ * Connections the server takes at once: every seat of every room, twice.
+ * After a network cut, a phone's old connection stays open until its
+ * heartbeat times out (up to 45 s) while the new one comes in: a whole
+ * server of players coming back at once must all get in, since Socket.IO
+ * does not retry a refused connection by itself. Memory follows the
+ * connections (about 35 KB each, measured), so this is what keeps the
+ * server under the memory limit of its container.
  */
 export function connectionCap(maxRooms: number, maxPlayersPerRoom: number): number {
-  return Math.ceil(maxRooms * maxPlayersPerRoom * 1.25)
+  return maxRooms * maxPlayersPerRoom * 2
 }
 
 export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): Flip7Server {

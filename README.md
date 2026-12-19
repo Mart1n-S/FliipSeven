@@ -138,7 +138,7 @@ Puis ouvrir `http://localhost:3000/`. Le serveur se règle par variables d'envir
 | `DRAIN_TIMEOUT_MS`     | `570000`            | À l'arrêt, temps laissé aux parties en cours pour se terminer                           |
 | `STATIC_DIR`           | `/app/dist` (image) | Dossier de la page servie ; sans lui, le serveur ne sert que le jeu (Vite sert la page) |
 
-`MAX_ROOMS` et `MAX_PLAYERS_PER_ROOM` bornent aussi la mémoire : le serveur accepte au plus `MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 1,25` connexions à la fois et refuse les suivantes.
+`MAX_ROOMS` et `MAX_PLAYERS_PER_ROOM` bornent aussi la mémoire : le serveur accepte au plus `MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2` connexions à la fois (chaque place deux fois : après une coupure réseau, l'ancienne connexion d'un téléphone reste ouverte quelques secondes pendant que la nouvelle arrive) et refuse les suivantes.
 
 ### Build de production
 

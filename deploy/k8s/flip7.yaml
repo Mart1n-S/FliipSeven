@@ -73,12 +73,20 @@ spec:
             - name: LOG_LEVEL
               value: info
             # Ces deux plafonds bornent la mémoire : le serveur prend au plus
-            # MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 1,25 connexions (1 125 ici)
-            # et refuse les suivantes (« serveur complet »).
+            # MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2 connexions (1 800 ici), et
+            # refuse les suivantes (« serveur complet »). Deux par place :
+            # après une coupure, l'ancienne connexion reste ouverte jusqu'à
+            # 45 s pendant que la nouvelle arrive.
             - name: MAX_ROOMS
               value: "50"
             - name: MAX_PLAYERS_PER_ROOM
               value: "18"
+            # Tas JS borné à 240 Mo (192 + 3 × 16 pour la jeune génération,
+            # que --max-old-space-size seul ne compte pas) : avec ~70 Mo hors
+            # tas, le tout reste sous la limite mémoire, et le ramasse-miettes
+            # nettoie avant d'y arriver au lieu de se faire tuer.
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=192 --max-semi-space-size=16"
           # ⭐ DEUX sondes DISTINCTES — c'est le cœur de la vidange propre.
           livenessProbe:          # « le processus vit » — reste 200 pendant la vidange
             httpGet: { path: /healthz, port: 3000 }
@@ -90,10 +98,11 @@ spec:
             failureThreshold: 2
           resources:
             requests: { memory: "128Mi", cpu: "50m" }
-            # Mesuré au plafond de connexions (50 parties de 18 en cours,
-            # 225 connexions en attente) : 146 Mo au pic, 15 % d'un cœur.
-            # 384Mi ≈ 2,6 × ce pic. Une limite mémoire ne ralentit pas, elle
-            # tue (OOMKilled, sans vidange) : elle doit rester hors d'atteinte.
+            # Mesuré (50 parties de 18 en cours) : 125 Mo en régime établi ;
+            # 145 Mo au pic quand les 900 joueurs reviennent d'un coup,
+            # anciennes connexions encore ouvertes (1 800, le plafond) ;
+            # moins de 15 % d'un cœur. Une limite mémoire ne ralentit pas,
+            # elle tue (OOMKilled, sans vidange) : elle reste hors d'atteinte.
             limits:   { memory: "384Mi", cpu: "500m" }
           volumeMounts:
             - name: tmp

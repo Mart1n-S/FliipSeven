@@ -292,14 +292,14 @@ describe('multiplayer server: protection', () => {
 })
 
 describe('multiplayer server: memory', () => {
-  it('takes every seat at once, plus a quarter for the phones not seated yet', () => {
-    expect(connectionCap(50, 18)).toBe(1125)
-    expect(connectionCap(1, 2)).toBe(3)
+  it('takes every seat twice: its old connection not timed out yet, and the new one', () => {
+    expect(connectionCap(50, 18)).toBe(1800)
+    expect(connectionCap(1, 2)).toBe(4)
   })
 
   it('turns phones away once that many are connected, whatever their address', async () => {
     await start({ MAX_ROOMS: '1', MAX_PLAYERS_PER_ROOM: '2' })
-    for (let i = 0; i < 3; i++) await phone()
+    for (let i = 0; i < 4; i++) await phone()
     await expect(phone()).rejects.toThrow('TOO_MANY_ROOMS')
   })
 })

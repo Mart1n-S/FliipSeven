@@ -82,11 +82,15 @@ jobs:
           load: true
           tags: flip7:test
 
+      # Same user, filesystem, memory and Node options as in
+      # deploy/k8s/flip7.yaml.
       - name: Start it as the cluster does (uid 10001, read-only, no capabilities)
         run: |
           docker run -d --name flip7 -p 3000:3000 \
             --read-only --tmpfs /tmp:size=64m --user 10001:10001 \
-            --cap-drop ALL --security-opt no-new-privileges flip7:test
+            --cap-drop ALL --security-opt no-new-privileges --memory 384m \
+            -e NODE_OPTIONS='--max-old-space-size=192 --max-semi-space-size=16' \
+            flip7:test
           for attempt in $(seq 1 30); do
             curl -fs -o /dev/null http://localhost:3000/healthz && break
             sleep 1
