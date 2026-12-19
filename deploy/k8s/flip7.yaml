@@ -76,7 +76,9 @@ spec:
             # MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2 connexions (1 800 ici), et
             # refuse les suivantes (« serveur complet »). Deux par place :
             # après une coupure, l'ancienne connexion reste ouverte jusqu'à
-            # 45 s pendant que la nouvelle arrive.
+            # 45 s pendant que la nouvelle arrive. Cas de bord connu : deux
+            # coupures en moins de 45 s sur un serveur plein dépassent ce
+            # plafond (voir connectionCap, server/src/app.ts).
             - name: MAX_ROOMS
               value: "50"
             - name: MAX_PLAYERS_PER_ROOM

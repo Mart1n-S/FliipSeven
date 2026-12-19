@@ -61,6 +61,12 @@ const MAX_MESSAGE_BYTES = 16 * 1024
  * does not retry a refused connection by itself. Memory follows the
  * connections (about 35 KB each, measured), so this is what keeps the
  * server under the memory limit of its container.
+ *
+ * Known limit: this covers one generation of such leftover connections.
+ * Two cuts within 45 s on a full server leave two, and the phones refused
+ * stay offline until they reload the page once those have timed out. A
+ * restart of the server cannot cause it: the new one starts empty. Left
+ * as is on purpose: a cap raised without a measurement is arbitrary again.
  */
 export function connectionCap(maxRooms: number, maxPlayersPerRoom: number): number {
   return maxRooms * maxPlayersPerRoom * 2
