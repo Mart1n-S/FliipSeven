@@ -1,10 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { browserMultiplayerStorage } from '@/infrastructure/multiplayer/seatStorage'
 import { setRoomStoreDeps, useRoomStore } from '@/presentation/stores/roomStore'
+import QrCode from '@/presentation/components/QrCode.vue'
 import { fakeServer, LEA, roomWith, seatOf, TOM } from '@/presentation/stores/roomStore.fakes'
 import LobbyView from '@/presentation/views/LobbyView.vue'
 import MultiplayerView from '@/presentation/views/MultiplayerView.vue'
@@ -130,6 +131,68 @@ describe('LobbyView', () => {
     expect(wrapper.findAll('[data-testid="kick"]')).toHaveLength(1)
     expect(wrapper.get('[data-testid="start"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
+  })
+
+  describe('inviting', () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>()
+
+    beforeEach(() => {
+      writeText.mockReset().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    })
+
+    it('copies just the code with the button next to it', async () => {
+      const { wrapper } = await hostWithTom()
+      const copy = wrapper.get('[data-testid="copy-code"]')
+      expect(copy.attributes('aria-label')).toBe('Copier le code')
+
+      await copy.trigger('click')
+      await flushPromises()
+
+      expect(writeText).toHaveBeenCalledWith('ABC234')
+      expect(copy.attributes('aria-label')).toBe('Code copié')
+      expect(wrapper.get('[role="status"]').text()).toBe('Code copié !')
+      wrapper.unmount()
+    })
+
+    it('says so when the code could not be copied', async () => {
+      writeText.mockRejectedValue(new Error('denied'))
+      const { wrapper } = await hostWithTom()
+
+      await wrapper.get('[data-testid="copy-code"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('[role="status"]').text()).toContain('recopie le code à la main')
+      expect(wrapper.get('[data-testid="copy-code"]').attributes('aria-label')).toBe(
+        'Copier le code',
+      )
+      wrapper.unmount()
+    })
+
+    it('shows the QR code of the invitation link on demand, following a new code', async () => {
+      const { wrapper } = await hostWithTom()
+      const toggle = wrapper.get('[data-testid="toggle-qr"]')
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.find('[data-testid="qr-code"]').exists()).toBe(false)
+
+      await toggle.trigger('click')
+
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      const qr = wrapper.getComponent(QrCode)
+      expect(qr.props('text')).toMatch(/^http:\/\/[^/]+\/.*multi\?code=ABC234$/)
+      expect(qr.attributes('aria-label')).toBe('QR code du lien pour rejoindre la salle')
+
+      server.push.state(roomWith([LEA, TOM], { code: 'XYZ789' }))
+      await flushPromises()
+      expect(wrapper.getComponent(QrCode).props('text')).toMatch(/code=XYZ789$/)
+
+      await toggle.trigger('click')
+      expect(wrapper.find('[data-testid="qr-code"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
   })
 
   it('excludes a player and changes the code by default', async () => {

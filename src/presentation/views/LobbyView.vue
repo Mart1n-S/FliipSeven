@@ -7,6 +7,7 @@ import type { PublicMember } from '@/infrastructure/multiplayer/protocol'
 import type { Reply } from '@/infrastructure/multiplayer/socketClient'
 import Avatar from '@/presentation/components/Avatar.vue'
 import ConfirmDialog from '@/presentation/components/ConfirmDialog.vue'
+import QrCode from '@/presentation/components/QrCode.vue'
 import { errorMessage } from '@/presentation/stores/roomMessages'
 import { useRoomStore } from '@/presentation/stores/roomStore'
 import OnlineGameView from '@/presentation/views/OnlineGameView.vue'
@@ -40,9 +41,15 @@ const confirmQuit = ref(false)
 
 const shareFeedback = ref<string | null>(null)
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined
+/** The copy button shows a tick for a moment once the code is copied. */
+const codeCopied = ref(false)
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+const showQr = ref(false)
 
 const inLobby = computed(() => room.value?.phase === 'lobby')
 const playing = computed(() => room.value?.phase === 'playing')
+/** The invitation link, also drawn as a QR code: it follows a new code. */
+const invite = computed(() => (room.value === null ? '' : inviteUrl(room.value.code)))
 /** Spelled out, so a screen reader reads the code letter by letter. */
 const codeLabel = computed(() =>
   room.value === null ? '' : `Code de la salle : ${[...room.value.code].join(' ')}`,
@@ -69,7 +76,10 @@ onMounted(async () => {
   await resume()
 })
 
-onBeforeUnmount(() => clearTimeout(feedbackTimer))
+onBeforeUnmount(() => {
+  clearTimeout(feedbackTimer)
+  clearTimeout(copiedTimer)
+})
 
 // Out of the room without leaving (excluded, room closed): the join screen says why.
 watch(room, (current) => {
@@ -144,7 +154,7 @@ function inviteUrl(code: string): string {
 
 async function share(): Promise<void> {
   if (room.value === null) return
-  const url = inviteUrl(room.value.code)
+  const url = invite.value
   if (typeof navigator.share === 'function') {
     try {
       await navigator.share({ title: 'Flip 7', text: 'Rejoins ma partie de Flip 7 !', url })
@@ -159,6 +169,20 @@ async function share(): Promise<void> {
     showFeedback('Lien copié !')
   } catch {
     showFeedback(url)
+  }
+}
+
+/** Just the code, for a message typed by hand or read out loud. */
+async function copyCode(): Promise<void> {
+  if (room.value === null) return
+  try {
+    await navigator.clipboard.writeText(room.value.code)
+    codeCopied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (codeCopied.value = false), 2000)
+    showFeedback('Code copié !')
+  } catch {
+    showFeedback('Copie impossible : recopie le code à la main.')
   }
 }
 
@@ -239,16 +263,57 @@ function showFeedback(message: string): void {
         <p class="text-[13px] font-semibold tracking-wide text-text-tertiary uppercase">
           Code de la salle
         </p>
-        <p
-          class="mt-1 font-display text-[64px] leading-none font-black tracking-[0.12em] text-text-primary tabular-nums md:text-[80px]"
-          data-testid="room-code"
-        >
-          <span class="sr-only">{{ codeLabel }}</span>
-          <span aria-hidden="true"
-            >{{ room.code.slice(0, 3)
-            }}<span class="ml-[0.3em]">{{ room.code.slice(3) }}</span></span
+        <div class="mt-1 flex items-center justify-center gap-1">
+          <p
+            class="font-display text-[52px] leading-none font-black tracking-[0.12em] text-text-primary tabular-nums min-[400px]:text-[64px] md:text-[80px]"
+            data-testid="room-code"
           >
-        </p>
+            <span class="sr-only">{{ codeLabel }}</span>
+            <span aria-hidden="true"
+              >{{ room.code.slice(0, 3)
+              }}<span class="ml-[0.3em]">{{ room.code.slice(3) }}</span></span
+            >
+          </p>
+          <button
+            type="button"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl text-text-secondary transition hover:bg-surface-base hover:text-text-primary"
+            :aria-label="codeCopied ? 'Code copié' : 'Copier le code'"
+            data-testid="copy-code"
+            @click="copyCode"
+          >
+            <svg
+              v-if="codeCopied"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="size-6 text-status-active-text"
+              aria-hidden="true"
+            >
+              <path d="M5 12.5 9.5 17 19 7.5" />
+            </svg>
+            <svg
+              v-else
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="size-6"
+              aria-hidden="true"
+            >
+              <rect x="8" y="8" width="12" height="12" rx="2.5" />
+              <path
+                d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"
+              />
+            </svg>
+          </button>
+        </div>
         <div class="mt-4 flex w-full gap-2">
           <button
             type="button"
@@ -275,6 +340,40 @@ function showFeedback(message: string): void {
         >
           {{ shareFeedback }}
         </p>
+        <button
+          type="button"
+          class="mt-2 flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-text-secondary transition hover:text-text-primary"
+          :aria-expanded="showQr"
+          data-testid="toggle-qr"
+          @click="showQr = !showQr"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linejoin="round"
+            class="size-5"
+            aria-hidden="true"
+          >
+            <rect x="4" y="4" width="6" height="6" rx="1" />
+            <rect x="14" y="4" width="6" height="6" rx="1" />
+            <rect x="4" y="14" width="6" height="6" rx="1" />
+            <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 19h2M19 14h1" />
+          </svg>
+          {{ showQr ? 'Masquer le QR code' : 'Montrer le QR code' }}
+        </button>
+        <div v-if="showQr" class="mt-1 flex flex-col items-center gap-2">
+          <QrCode
+            :text="invite"
+            label="QR code du lien pour rejoindre la salle"
+            class="size-52 rounded-2xl"
+          />
+          <p class="text-[13px] text-text-secondary">
+            À scanner avec l'appareil photo d'un autre téléphone.
+          </p>
+        </div>
       </section>
 
       <section :class="inLobby ? 'mt-5' : 'mt-1'">
