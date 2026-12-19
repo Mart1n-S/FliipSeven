@@ -77,6 +77,7 @@ export function publicGame(session: Session, overrides: Partial<PublicGame> = {}
     lastRoundEnd: session.lastRoundEnd,
     seats: [LEA.id, TOM.id],
     ready: [],
+    clock: null,
     ...overrides,
   }
 }

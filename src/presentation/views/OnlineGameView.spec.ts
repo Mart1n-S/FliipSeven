@@ -3,7 +3,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
-import type { Session } from '@/application/session/GameSession'
+import { sessionTimeout, type Session } from '@/application/session/GameSession'
 import type { FreezeCard } from '@/domain/entities/Card'
 import { createCardId } from '@/domain/value-objects/CardId'
 import type { GameUpdate, PublicGame } from '@/infrastructure/multiplayer/protocol'
@@ -79,13 +79,13 @@ async function show(session: Session, overrides: Partial<PublicGame> = {}): Prom
 }
 
 /** The same game, with a special card waiting for its player to be chosen. */
-async function showChoice(originIndex: number): Promise<void> {
+async function showChoice(originIndex: number, overrides: Partial<PublicGame> = {}): Promise<void> {
   const freeze: FreezeCard = {
     id: createCardId('action-freeze-test'),
     kind: 'action',
     action: 'freeze',
   }
-  const update = updateTo(dealtSession(), 0)
+  const update = updateTo(dealtSession(), 0, overrides)
   const table = { ...update.game.table, pendingAction: { card: freeze, originIndex } }
   server.push.game({ ...update, game: { ...update.game, table } })
   await flushPromises()
@@ -209,6 +209,47 @@ describe('OnlineGameView: playing', () => {
   })
 })
 
+describe('OnlineGameView: time to play', () => {
+  it('shows everyone the time left to the player whose turn it is', async () => {
+    const { wrapper } = await seated('Léa')
+    await show(dealtSession(), { clock: { totalMs: 30_000, leftMs: 30_000 } })
+
+    const timer = wrapper.get('[data-testid="turn-timer"]')
+    expect(timer.text()).toBe('30 s')
+    expect(timer.attributes('data-hurry')).toBe('false')
+
+    await show(dealtSession(), { clock: { totalMs: 30_000, leftMs: 8_000 } })
+    expect(wrapper.get('[data-testid="turn-timer"]').attributes('data-hurry')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('shows no bar when no clock runs (the server deals...)', async () => {
+    const { wrapper } = await seated('Léa')
+    await show(dealtSession())
+
+    expect(wrapper.find('[data-testid="turn-timer"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the time left to choose in the picker', async () => {
+    const { wrapper } = await seated('Léa')
+    await showChoice(0, { clock: { totalMs: 20_000, leftMs: 20_000 } })
+
+    expect(wrapper.get('[role="dialog"] [data-testid="turn-timer"]').text()).toBe('20 s')
+    wrapper.unmount()
+  })
+
+  it('says whose time ran out and what it cost', async () => {
+    const { wrapper } = await seated('Léa')
+    await show(dealtSession())
+    await show(sessionTimeout({}, dealtSession(), 0))
+
+    expect(wrapper.text()).toContain('Temps écoulé pour Tom')
+    expect(wrapper.text()).toContain('Le tour passe à la personne suivante.')
+    wrapper.unmount()
+  })
+})
+
 describe('OnlineGameView: choosing who receives a card', () => {
   it('shows the others who is choosing, and among whom', async () => {
     const { wrapper } = await seated('Léa')
@@ -271,6 +312,19 @@ describe('OnlineGameView: between rounds and at the end', () => {
     const next = wrapper.get('[data-testid="next-round"]')
     expect(next.text()).toBe('En attente des autres…')
     expect(next.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('says when the next round starts anyway, once someone is ready', async () => {
+    const { wrapper } = await seated('Léa')
+    await show(stayed(stayed(dealtSession())), {
+      ready: [LEA.id],
+      clock: { totalMs: 30_000, leftMs: 25_000 },
+    })
+
+    expect(wrapper.get('[data-testid="waiting-text"]').text()).toBe(
+      'On attend Tom : la manche démarre dans 25 s.',
+    )
     wrapper.unmount()
   })
 

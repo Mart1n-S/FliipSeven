@@ -18,6 +18,13 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
+/** Official French card names (internal `freeze` = the "Stop" card). */
+const ACTION_NAME = {
+  freeze: 'Stop',
+  'flip-three': 'Trois à la suite',
+  'second-chance': 'Seconde Chance',
+} as const
+
 function describe(entry: HistoryEntry): string {
   switch (entry.kind) {
     case 'round-start':
@@ -64,6 +71,13 @@ function describe(entry: HistoryEntry): string {
       return 'Pioche et défausse vides : la manche se termine (chacun garde ses points)'
     case 'player-left':
       return `${entry.playerPseudo} quitte la partie`
+    case 'timeout':
+      if (entry.outcome === 'skipped') return `Temps écoulé : ${entry.playerPseudo} passe son tour`
+      if (entry.outcome === 'stayed')
+        return `Temps écoulé : ${entry.playerPseudo} s'arrête d'office`
+      return entry.card === null
+        ? `Temps écoulé : la carte de ${entry.playerPseudo} est défaussée`
+        : `Temps écoulé : la carte ${ACTION_NAME[entry.card.action]} de ${entry.playerPseudo} est défaussée`
     default: {
       const _exhaustive: never = entry
       return String(_exhaustive)
@@ -91,6 +105,7 @@ const KIND_COLOR: Record<HistoryEntry['kind'], string> = {
   'tie-break': 'text-status-flip7-text',
   'deck-empty': 'text-accent-info-text',
   'player-left': 'text-text-tertiary',
+  timeout: 'text-accent-info-text',
 }
 </script>
 

@@ -14,6 +14,7 @@ import PlayerRow from '@/presentation/components/PlayerRow.vue'
 import ScoreBoard from '@/presentation/components/ScoreBoard.vue'
 import TargetSelectorModal from '@/presentation/components/TargetSelectorModal.vue'
 import { targetChoices } from '@/presentation/composables/useActionResolution'
+import { useCountdown } from '@/presentation/composables/useCountdown'
 import { useEventSplash } from '@/presentation/composables/useEventSplash'
 import { errorMessage } from '@/presentation/stores/roomMessages'
 import { useRoomStore } from '@/presentation/stores/roomStore'
@@ -97,6 +98,16 @@ function isAway(seat: number): boolean {
   const member = room.value?.members.find((m) => m.id === id)
   return member !== undefined && !member.connected
 }
+
+/** The time left to whoever the game waits for (the server decides, this only shows it). */
+const countdown = useCountdown(() => game.value?.clock ?? null)
+const turnTimer = computed(() => (isInRound.value ? countdown.value : null))
+/** Between rounds, once someone is ready: when the next round starts anyway (s). */
+const startsIn = computed(() =>
+  isBetweenRounds.value && countdown.value !== null
+    ? Math.ceil(countdown.value.leftMs / 1000)
+    : null,
+)
 
 const forcedTarget = computed(() => pseudoAt(table.value?.forcedDraws?.targetIndex))
 const dealee = computed(() => pseudoAt(table.value?.dealQueue?.[0]))
@@ -185,8 +196,12 @@ const waitingText = computed<string | null>(() => {
     const member = room.value?.members.find((m) => m.id === id)
     return member?.connected ? [member.pseudo] : []
   })
-  if (others.length === 0) return amReady.value ? null : "Tout le monde t'attend !"
-  return `On attend ${listOf(others)}.`
+  const soon = startsIn.value === null ? '' : `la manche démarre dans ${startsIn.value} s.`
+  if (others.length === 0) {
+    if (amReady.value) return null
+    return soon === '' ? "Tout le monde t'attend !" : `Tout le monde t'attend : ${soon}`
+  }
+  return soon === '' ? `On attend ${listOf(others)}.` : `On attend ${listOf(others)} : ${soon}`
 })
 
 function listOf(names: readonly string[]): string {
@@ -359,6 +374,7 @@ function goHome(): void {
       :current-seat="turnSeat"
       :disabled="busy || !online || isSplashPlaying"
       :your-turn="myTurn"
+      :timer="turnTimer"
       @draw="play(store.draw)"
       @stay="play(store.stay)"
     />
@@ -369,6 +385,7 @@ function goHome(): void {
         :card="table.pendingAction.card"
         :origin-pseudo="pseudoAt(table.pendingAction.originIndex)"
         :choices="choices"
+        :timer="turnTimer"
         @select="(target: number) => play(() => store.resolve(target))"
       />
     </Transition>

@@ -137,6 +137,22 @@ export type HistoryEntry =
       readonly playerPseudo: string
       readonly timestamp: string
     }
+  | {
+      // Online play: the player the game waited for ran out of time.
+      readonly kind: 'timeout'
+      readonly playerPseudo: string
+      readonly outcome: TimeoutOutcome
+      /** The special card discarded (`discarded` only). */
+      readonly card: ActionCard | null
+      readonly timestamp: string
+    }
+
+/**
+ * What a timeout did: the turn passed to the next player (`skipped`), the
+ * player stopped with their points (`stayed`), or the special card they
+ * had to give was discarded (`discarded`).
+ */
+export type TimeoutOutcome = 'skipped' | 'stayed' | 'discarded'
 
 export function nowIso(): string {
   return new Date().toISOString()

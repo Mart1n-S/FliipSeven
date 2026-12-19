@@ -3,13 +3,20 @@ import { computed } from 'vue'
 import type { ActionCard } from '@/domain/entities/Card'
 import Avatar from '@/presentation/components/Avatar.vue'
 import CardView from '@/presentation/components/CardView.vue'
+import TimerBar from '@/presentation/components/TimerBar.vue'
 import type { TargetChoice } from '@/presentation/composables/useActionResolution'
+import type { Countdown } from '@/presentation/composables/useCountdown'
 
-const props = defineProps<{
-  card: ActionCard
-  originPseudo: string
-  choices: readonly TargetChoice[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    card: ActionCard
+    originPseudo: string
+    choices: readonly TargetChoice[]
+    /** Online: the time left to choose. */
+    timer?: Countdown | null
+  }>(),
+  { timer: null },
+)
 
 defineEmits<{
   select: [index: number]
@@ -109,6 +116,13 @@ function ariaLabel(choice: TargetChoice): string {
           </p>
         </div>
       </header>
+
+      <TimerBar
+        v-if="timer"
+        class="shrink-0 px-5 pb-2 md:px-6"
+        :left-ms="timer.leftMs"
+        :total-ms="timer.totalMs"
+      />
 
       <!-- Column legend for the two scores of each row. -->
       <p

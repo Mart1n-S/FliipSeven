@@ -80,7 +80,14 @@ export interface RoomSocketOptions {
   readonly limits?: Partial<Limits>
   /** How fast the server plays its own steps (the deal...). Tests make it instant. */
   readonly pacing?: Partial<Pacing>
+  /**
+   * How late the server acts on a countdown that ran out (ms): a tap made
+   * in the last instant on a phone still reaches it in time.
+   */
+  readonly clockGraceMs?: number
 }
+
+const DEFAULT_CLOCK_GRACE_MS = 500
 
 export interface RoomSockets {
   /** Housekeeping: expired rooms, absent hosts, old rate-limit entries. */
@@ -111,6 +118,9 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
   const socketByMember = new Map<string, Flip7Socket>()
   /** The next step the server plays in each game (the deal...). */
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** When each game's countdown runs out. */
+  const clockTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const clockGraceMs = options.clockGraceMs ?? DEFAULT_CLOCK_GRACE_MS
   /** How much of each game's journal the phones already have. */
   const journalSent = new Map<string, number>()
 
@@ -141,23 +151,53 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
    * entries, then plan the server's next step.
    */
   function gameChanged(room: Room): void {
-    const game = registry.toPublicGame(room)
-    if (game === null || room.session === null) {
-      cancelStep(room.id)
-      journalSent.delete(room.id)
+    if (room.session === null) {
+      forgetRoom(room.id)
       return
     }
     const history = room.session.history
     // A new game starts its journal over.
     const sent = Math.min(journalSent.get(room.id) ?? 0, history.length)
     const entries = history.slice(sent)
+    // Everyone watches the animation before anyone plays on, and the next
+    // countdown only starts after it.
+    if (entries.some(isBigMoment)) registry.holdMoves(room.id, pacing.highlightMs)
+    const game = registry.toPublicGame(room)
+    if (game === null) return
     io.to(room.id).emit('game:state', { game, from: sent, entries })
     journalSent.set(room.id, history.length)
-    // Everyone watches the animation before anyone plays on.
-    if (entries.some(isBigMoment)) registry.holdMoves(room.id, pacing.highlightMs)
     if (game.table.phase === 'finished')
       logger.info('game finished', { rounds: game.table.roundNumber })
     planStep(room, entries)
+    scheduleClock(room.id)
+  }
+
+  /** Act when the room's countdown runs out (the registry says what it costs). */
+  function scheduleClock(roomId: string): void {
+    cancelClock(roomId)
+    const delay = registry.clockDelay(roomId)
+    if (delay === null) return
+    clockTimers.set(
+      roomId,
+      setTimeout(() => {
+        clockTimers.delete(roomId)
+        try {
+          const room = registry.timeout(roomId)
+          // Not over after all (the countdown moved): wait for its new end.
+          if (room === null) scheduleClock(roomId)
+          else gameChanged(room)
+        } catch (error) {
+          logger.error('timeout failed', {
+            error: error instanceof Error ? error.message : 'unknown',
+          })
+        }
+      }, delay + clockGraceMs),
+    )
+  }
+
+  function cancelClock(roomId: string): void {
+    clearTimeout(clockTimers.get(roomId))
+    clockTimers.delete(roomId)
   }
 
   function planStep(room: Room, fresh: GameUpdate['entries']): void {
@@ -186,9 +226,10 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
     timers.delete(roomId)
   }
 
-  /** A room is gone: forget its game. */
+  /** A room is gone, or its game: forget the game. */
   function forgetRoom(roomId: string): void {
     cancelStep(roomId)
+    cancelClock(roomId)
     journalSent.delete(roomId)
   }
 
@@ -294,6 +335,8 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
         broadcast(room)
         const game = fullUpdate(room)
         if (game !== null) socket.emit('game:state', game)
+        // Back in a game nobody was connected to: its countdown starts over.
+        scheduleClock(room.id)
         return success({ credentials: req, room: registry.toPublic(room) })
       }),
     )
@@ -351,6 +394,7 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
         else {
           broadcast(room)
           if (room.session !== before) gameChanged(room)
+          else scheduleClock(room.id)
         }
         return success(null)
       }),
@@ -444,6 +488,8 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
       broadcast(room)
       // Between rounds, the others may no longer wait for this player.
       if (room.session !== before) gameChanged(room)
+      // Nobody left connected: the countdown stops.
+      else scheduleClock(room.id)
     })
   })
 
@@ -469,6 +515,7 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
     },
     stop() {
       for (const roomId of [...timers.keys()]) cancelStep(roomId)
+      for (const roomId of [...clockTimers.keys()]) cancelClock(roomId)
     },
   }
 }

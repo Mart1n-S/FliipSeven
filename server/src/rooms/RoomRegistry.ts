@@ -3,9 +3,11 @@ import {
   createSession,
   sessionRemovePlayer,
   sessionStartNextRound,
+  sessionTimeout,
   type Session,
   type SessionDeps,
 } from '@/application/session/GameSession'
+import { currentTurn } from '@/application/session/turn'
 import { MIN_PLAYERS } from '@/domain/rules/game'
 import {
   normalizePseudo,
@@ -15,6 +17,7 @@ import {
   type PublicGame,
   type PublicRoom,
   type RoomPhase,
+  type TurnClock,
 } from '@/infrastructure/multiplayer/protocol'
 import { playAutoStep, playMove, type Move } from '../game/table'
 import { cryptoIds, type IdSource } from './ids'
@@ -46,9 +49,34 @@ export interface Room {
   readonly ready: Set<string>
   /** Until when (ms) the players wait for the animation of a big moment. */
   movesHeldUntil: number
+  /** The countdown of whoever the game waits for, `null` when none runs. */
+  clock: RoomClock | null
+  /** Each member's draw-or-stop timeouts in a row (reset when they play). */
+  readonly timeouts: Map<string, number>
   /** Since when nobody is connected (ms), `null` while someone is. */
   emptySince: number | null
 }
+
+/** A countdown of a room, on the server's clock. */
+export interface RoomClock {
+  /** Who it runs for: the player who draws or stops, who chooses, or the players not ready. */
+  readonly kind: 'decide' | 'choose' | 'ready'
+  readonly totalMs: number
+  /** When it runs out (ms). */
+  readonly deadline: number
+}
+
+/** How long each kind of wait lasts (ms). */
+export interface Clocks {
+  /** To draw or stop. */
+  readonly decideMs: number
+  /** To choose who receives a special card. */
+  readonly chooseMs: number
+  /** Between rounds, for the others once someone is ready. */
+  readonly readyMs: number
+}
+
+export const DEFAULT_CLOCKS: Clocks = { decideMs: 30_000, chooseMs: 20_000, readyMs: 30_000 }
 
 export type Result<T> =
   | { readonly ok: true; readonly value: T }
@@ -61,14 +89,15 @@ export interface RegistryOptions {
   readonly ids?: IdSource
   /** A room nobody is connected to is deleted after this long. */
   readonly emptyRoomTtlMs?: number
-  /** In the waiting room, a disconnected host hands over after this long. */
+  /** A disconnected host hands over after this long. */
   readonly hostGraceMs?: number
+  readonly clocks?: Partial<Clocks>
 }
 
 export interface SweepOutcome {
   /** Rooms deleted because nobody was left connected. */
   readonly deleted: readonly Room[]
-  /** Waiting rooms whose host changed because the host was gone too long. */
+  /** Rooms whose host changed because the host was gone too long. */
   readonly hostChanged: readonly Room[]
 }
 
@@ -93,6 +122,7 @@ export class RoomRegistry {
   private readonly ids: IdSource
   private readonly emptyRoomTtlMs: number
   private readonly hostGraceMs: number
+  private readonly clocks: Clocks
   private readonly options: RegistryOptions
 
   constructor(options: RegistryOptions) {
@@ -101,6 +131,7 @@ export class RoomRegistry {
     this.ids = options.ids ?? cryptoIds
     this.emptyRoomTtlMs = options.emptyRoomTtlMs ?? DEFAULT_EMPTY_ROOM_TTL_MS
     this.hostGraceMs = options.hostGraceMs ?? DEFAULT_HOST_GRACE_MS
+    this.clocks = { ...DEFAULT_CLOCKS, ...options.clocks }
   }
 
   get size(): number {
@@ -141,6 +172,8 @@ export class RoomRegistry {
       seats: [],
       ready: new Set(),
       movesHeldUntil: 0,
+      clock: null,
+      timeouts: new Map(),
       emptySince: null,
     }
     this.rooms.set(room.id, room)
@@ -229,7 +262,9 @@ export class RoomRegistry {
     room.seats = room.members.map((m) => m.id)
     room.ready.clear()
     room.movesHeldUntil = 0
+    room.timeouts.clear()
     room.phase = 'playing'
+    this.syncClock(room, true)
     return ok(room)
   }
 
@@ -242,13 +277,58 @@ export class RoomRegistry {
     const result = playMove({ ...deps, now: this.isoNow }, session, seat, move)
     if (!result.ok) return fail(result.error)
     room.session = result.session
+    room.timeouts.delete(memberId)
+    this.syncClock(room, true)
     return ok(room)
   }
 
-  /** A big moment is playing on the phones: no move for `ms`. */
+  /**
+   * A big moment is playing on the phones: no move for `ms`, and the
+   * countdown of the next player only starts after it.
+   */
   holdMoves(roomId: string, ms: number): void {
     const room = this.rooms.get(roomId)
-    if (room !== undefined) room.movesHeldUntil = this.now() + ms
+    if (room === undefined) return
+    room.movesHeldUntil = this.now() + ms
+    const clock = room.clock
+    if (clock !== null && clock.kind !== 'ready') {
+      room.clock = { ...clock, deadline: room.movesHeldUntil + clock.totalMs }
+    }
+  }
+
+  /**
+   * The room's countdown ran out: the player it ran for loses their turn,
+   * their special card, or stops (see `sessionTimeout`); between rounds,
+   * the next one starts without the players not ready. `null`: nothing to
+   * do (no countdown, or not over yet).
+   */
+  timeout(roomId: string): Room | null {
+    const room = this.rooms.get(roomId)
+    const clock = room?.clock ?? null
+    const session = room?.session ?? null
+    if (room === undefined || clock === null || session === null) return null
+    if (this.now() < clock.deadline) return null
+
+    if (clock.kind === 'ready') {
+      room.session = sessionStartNextRound({ now: this.isoNow }, session)
+      room.ready.clear()
+    } else {
+      const turn = currentTurn(session.game)
+      const memberId =
+        turn.kind === 'decide' || turn.kind === 'choose' ? (room.seats[turn.seat] ?? null) : null
+      const before = turn.kind === 'decide' && memberId !== null ? room.timeouts.get(memberId) : 0
+      room.session = sessionTimeout({ now: this.isoNow }, session, before ?? 0)
+      if (turn.kind === 'decide' && memberId !== null)
+        room.timeouts.set(memberId, (before ?? 0) + 1)
+    }
+    this.syncClock(room, true)
+    return room
+  }
+
+  /** How long until the room's countdown runs out (ms), `null` when none runs. */
+  clockDelay(roomId: string): number | null {
+    const clock = this.rooms.get(roomId)?.clock ?? null
+    return clock === null ? null : Math.max(0, clock.deadline - this.now())
   }
 
   /**
@@ -262,6 +342,7 @@ export class RoomRegistry {
     const next = playAutoStep({ ...deps, now: this.isoNow }, room.session)
     if (next === null) return null
     room.session = next
+    this.syncClock(room, true)
     return room
   }
 
@@ -272,7 +353,9 @@ export class RoomRegistry {
     const { room, session } = found.value
     if (session.game.phase !== 'between-rounds') return fail('MOVE_NOT_ALLOWED')
     room.ready.add(memberId)
+    room.timeouts.delete(memberId)
     this.startNextRoundIfReady(room)
+    this.syncClock(room, true)
     return ok(room)
   }
 
@@ -288,6 +371,7 @@ export class RoomRegistry {
     room.session = null
     room.seats = []
     room.ready.clear()
+    room.clock = null
     return ok(room)
   }
 
@@ -341,6 +425,7 @@ export class RoomRegistry {
       }
     }
     room.ready.delete(memberId)
+    room.timeouts.delete(memberId)
 
     room.members.splice(index, 1)
     if (room.members.length === 0) {
@@ -350,6 +435,7 @@ export class RoomRegistry {
     if (room.hostId === memberId) room.hostId = nextHost(room).id
     this.refreshEmptySince(room)
     this.startNextRoundIfReady(room)
+    this.syncClock(room, true)
     return ok({ room })
   }
 
@@ -361,15 +447,19 @@ export class RoomRegistry {
     member.connected = connected
     member.disconnectedAt = connected ? null : this.now()
     this.refreshEmptySince(room)
+    const before = room.session
     // Between rounds, a player who leaves no longer holds the others up.
     if (!connected) this.startNextRoundIfReady(room)
+    // A countdown runs on while a player is away; it stops when nobody is left.
+    this.syncClock(room, room.session !== before)
     return room
   }
 
   /**
    * Housekeeping, called every minute: delete the rooms nobody is
-   * connected to anymore, and hand the host role over when a waiting
-   * room's host has been gone too long.
+   * connected to anymore, and hand the host role over when the host has
+   * been gone too long (in a game, so someone can bring everyone back to
+   * the waiting room at the end).
    */
   sweep(): SweepOutcome {
     const now = this.now()
@@ -381,7 +471,6 @@ export class RoomRegistry {
         deleted.push(room)
         continue
       }
-      if (room.phase !== 'lobby') continue
       const host = room.members.find((m) => m.id === room.hostId)
       const hostGone =
         host === undefined ||
@@ -422,6 +511,7 @@ export class RoomRegistry {
       lastRoundEnd: session.lastRoundEnd,
       seats: [...room.seats],
       ready: [...room.ready],
+      clock: this.publicClock(room),
     }
   }
 
@@ -441,6 +531,44 @@ export class RoomRegistry {
     const seat = room.seats.indexOf(memberId)
     if (seat < 0) return fail('UNKNOWN_MEMBER')
     return ok({ room, session, seat })
+  }
+
+  /** The countdown as the phones count it: durations, not dates. */
+  private publicClock(room: Room): TurnClock | null {
+    const clock = room.clock
+    if (clock === null) return null
+    return { totalMs: clock.totalMs, leftMs: Math.max(0, clock.deadline - this.now()) }
+  }
+
+  /**
+   * Set the countdown of whoever the game now waits for. After a change of
+   * the game (`gameChanged`), a draw-or-stop or choose countdown starts
+   * over: it is a new decision. Otherwise (someone came or went) it runs
+   * on. No countdown runs while nobody is connected: it starts over when
+   * someone comes back. Between rounds, the first player ready starts the
+   * one of the others, and later ones do not restart it.
+   */
+  private syncClock(room: Room, gameChanged: boolean): void {
+    const session = room.session
+    if (room.phase !== 'playing' || session === null || room.emptySince !== null) {
+      room.clock = null
+      return
+    }
+    const turn = currentTurn(session.game)
+    if (turn.kind === 'decide' || turn.kind === 'choose') {
+      if (!gameChanged && room.clock?.kind === turn.kind) return
+      const totalMs = turn.kind === 'decide' ? this.clocks.decideMs : this.clocks.chooseMs
+      const start = Math.max(this.now(), room.movesHeldUntil)
+      room.clock = { kind: turn.kind, totalMs, deadline: start + totalMs }
+      return
+    }
+    if (session.game.phase === 'between-rounds' && room.ready.size > 0) {
+      if (room.clock?.kind === 'ready') return
+      const totalMs = this.clocks.readyMs
+      room.clock = { kind: 'ready', totalMs, deadline: this.now() + totalMs }
+      return
+    }
+    room.clock = null
   }
 
   /**

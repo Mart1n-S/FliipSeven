@@ -14,6 +14,21 @@ describe('EventBanner', () => {
     expect(wrapper.text()).not.toMatch(/perdu/i)
   })
 
+  it.each([
+    ['skipped', null, 'Le tour passe à la personne suivante.'],
+    ['stayed', null, "Bob s'arrête et garde ses points."],
+    ['discarded', 'freeze', 'La carte Stop est défaussée.'],
+  ] as const)('says whose time ran out, and what it cost (%s)', (outcome, action, sub) => {
+    const card =
+      action === null ? null : { id: createCardId('action-stop'), kind: 'action' as const, action }
+    const wrapper = mount(EventBanner, {
+      props: { event: { kind: 'timeout', playerIndex: 1, playerPseudo: 'Bob', outcome, card } },
+    })
+
+    expect(wrapper.text()).toContain('Temps écoulé pour Bob')
+    expect(wrapper.text()).toContain(sub)
+  })
+
   it('uses the official card names for a drawn special card', () => {
     const wrapper = mount(EventBanner, {
       props: {

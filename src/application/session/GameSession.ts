@@ -2,13 +2,17 @@ import { drawCardWithResult } from '@/application/use-cases/drawCard'
 import { endRound } from '@/application/use-cases/endRound'
 import { resolveAction } from '@/application/use-cases/resolveAction'
 import { startGame } from '@/application/use-cases/startGame'
+import { discardPendingAction } from '@/application/use-cases/resolveAction'
+import { skipTurn } from '@/application/use-cases/skipTurn'
 import { stayPlayer } from '@/application/use-cases/stayPlayer'
 import {
   nowIso,
   snapshotHand,
   type HistoryEntry,
   type PlayerHandSnapshot,
+  type TimeoutOutcome,
 } from '@/application/session/journal'
+import { currentTurn } from '@/application/session/turn'
 import {
   isActionCard,
   isNumberCard,
@@ -20,7 +24,7 @@ import {
 } from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
 import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
-import { shouldEndRound } from '@/domain/entities/RoundState'
+import { nextActivePlayerIndex, shouldEndRound } from '@/domain/entities/RoundState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import { getLeaders, getWinner, isTieBreakRound } from '@/domain/rules/game'
 import { removePlayer } from '@/domain/rules/leave'
@@ -72,6 +76,15 @@ export type GameEvent =
   // could draw, so the round was force-ended with everyone keeping their
   // points. Surfaced so this rare situation is not silent.
   | { kind: 'deck-empty' }
+  // Online play: the player the game waited for ran out of time.
+  | {
+      kind: 'timeout'
+      playerIndex: number
+      playerPseudo: string
+      outcome: TimeoutOutcome
+      /** The special card discarded (`discarded` only). */
+      card: ActionCard | null
+    }
 
 /**
  * Why the round that just ended came to a close. Surfaced at the top of
@@ -337,6 +350,62 @@ export function sessionRemovePlayer(
     },
     now,
   )
+}
+
+/** Online play: draw-or-stop timeouts in a row after which the player stops. */
+export const TIMEOUTS_BEFORE_STOP = 2
+
+/**
+ * Online play: the player the game waits for ran out of time.
+ *
+ *  - Choosing who receives a special card: the card is discarded.
+ *  - Drawing or stopping: the turn passes to the next player and this one
+ *    stays in the round. They stop instead, keeping their points, at their
+ *    {@link TIMEOUTS_BEFORE_STOP}th timeout in a row, or when nobody else
+ *    is left to play (the turn would come straight back).
+ *
+ * `timeoutsInARow`: the player's earlier draw-or-stop timeouts, with no
+ * move of theirs since. The session is returned as is when the game waits
+ * for nobody (the server deals, or the round is over).
+ */
+export function sessionTimeout(
+  deps: Pick<SessionDeps, 'now'>,
+  session: Session,
+  timeoutsInARow: number,
+): Session {
+  const now = deps.now ?? nowIso
+  const game = session.game
+  const turn = currentTurn(game)
+  if (turn.kind !== 'decide' && turn.kind !== 'choose') return session
+
+  const playerIndex = turn.seat
+  const playerPseudo = game.players[playerIndex]?.pseudo ?? ''
+  const card = turn.kind === 'choose' ? (game.pendingAction?.card ?? null) : null
+  const alone =
+    game.round !== null && nextActivePlayerIndex(game.round, playerIndex) === playerIndex
+  const outcome: TimeoutOutcome =
+    turn.kind === 'choose'
+      ? 'discarded'
+      : alone || timeoutsInARow + 1 >= TIMEOUTS_BEFORE_STOP
+        ? 'stayed'
+        : 'skipped'
+
+  const event: GameEvent = { kind: 'timeout', playerIndex, playerPseudo, outcome, card }
+  const marked: Session = {
+    ...session,
+    lastDrawnCardId: null,
+    history: append(session.history, [
+      { kind: 'timeout', playerPseudo, outcome, card, timestamp: now() },
+    ]),
+  }
+
+  if (outcome === 'stayed') {
+    const stayed = sessionStay(deps, marked)
+    // The banner says why, unless the round is over (its own screen says it).
+    return stayed.game.phase === 'in-round' ? { ...stayed, lastEvent: event } : stayed
+  }
+  const next = outcome === 'skipped' ? skipTurn(game) : discardPendingAction(game)
+  return endRoundIfReady({ ...marked, game: next, lastEvent: event }, now)
 }
 
 // ----- internals -----------------------------------------------------

@@ -448,3 +448,120 @@ describe('RoomRegistry: leaving and housekeeping', () => {
     expect(registry.activeGamesCount).toBe(0)
   })
 })
+
+describe('RoomRegistry: countdowns', () => {
+  function startedGame(...guests: string[]) {
+    const table = roomWith(...guests)
+    value(registry.start(table.room.id, table.host.id, { random: zero }))
+    while (registry.autoStep(table.room.id, { random: zero }) !== null) {
+      // the server deals
+    }
+    return table
+  }
+
+  const activeSeat = (room: Room) => room.session!.game.round!.activePlayerIndex
+
+  it('gives 30 s to draw or stop, then skips the turn of whoever let it run out', () => {
+    const { room } = startedGame('Tom', 'Inès')
+    const seat = activeSeat(room)
+    expect(registry.clockDelay(room.id)).toBe(30_000)
+    expect(registry.toPublicGame(room)!.clock).toEqual({ totalMs: 30_000, leftMs: 30_000 })
+
+    clock += 29_999
+    expect(registry.timeout(room.id)).toBeNull()
+    clock += 1
+    expect(registry.timeout(room.id)).toBe(room)
+
+    expect(activeSeat(room)).toBe((seat + 1) % 3)
+    expect(room.session!.game.round!.playerStates[seat]!.status).toBe('active')
+    expect(room.session!.lastEvent).toMatchObject({ kind: 'timeout', outcome: 'skipped' })
+    // The next player gets their own 30 s.
+    expect(registry.clockDelay(room.id)).toBe(30_000)
+  })
+
+  it('stops a player at their second timeout in a row, unless they played in between', () => {
+    const { room } = startedGame('Tom', 'Inès')
+    const first = room.seats[activeSeat(room)]!
+    // Everyone lets the time run out once: the turn comes back to the first player.
+    for (let i = 0; i < 3; i += 1) {
+      clock += 30_000
+      registry.timeout(room.id)
+    }
+    expect(room.timeouts.get(first)).toBe(1)
+    clock += 30_000
+    registry.timeout(room.id)
+
+    expect(room.session!.game.round!.playerStates[room.seats.indexOf(first)]!.status).toBe('stayed')
+
+    // A move of their own clears the count.
+    const next = room.seats[activeSeat(room)]!
+    expect(room.timeouts.get(next)).toBe(1)
+    value(registry.play(room.id, next, { kind: 'stay' }, { random: zero }))
+    expect(room.timeouts.has(next)).toBe(false)
+  })
+
+  it('starts the countdown after the animation of a big moment', () => {
+    const { room } = startedGame('Tom')
+    registry.holdMoves(room.id, 4_000)
+
+    expect(registry.clockDelay(room.id)).toBe(34_000)
+    expect(registry.toPublicGame(room)!.clock).toEqual({ totalMs: 30_000, leftMs: 34_000 })
+  })
+
+  it('keeps counting while a player is away, and stops when nobody is connected', () => {
+    const { room, host, members } = startedGame('Tom')
+    clock += 10_000
+    registry.setConnected(room.id, host.id, false)
+    expect(registry.clockDelay(room.id)).toBe(20_000)
+
+    registry.setConnected(room.id, members[0]!.id, false)
+    expect(registry.clockDelay(room.id)).toBeNull()
+    expect(registry.timeout(room.id)).toBeNull()
+
+    // Someone is back: the decision starts over.
+    registry.setConnected(room.id, members[0]!.id, true)
+    expect(registry.clockDelay(room.id)).toBe(30_000)
+  })
+
+  it('starts the next round 30 s after the first player ready, without the others', () => {
+    const { room, host, members } = startedGame('Tom', 'Inès')
+    while (room.session!.game.phase === 'in-round') {
+      if (registry.autoStep(room.id, { random: zero }) !== null) continue
+      const active = room.seats[activeSeat(room)]!
+      value(registry.play(room.id, active, { kind: 'stay' }, { random: zero }))
+    }
+    expect(registry.clockDelay(room.id)).toBeNull()
+
+    value(registry.ready(room.id, host.id))
+    expect(registry.clockDelay(room.id)).toBe(30_000)
+    clock += 10_000
+    // A second player ready does not give the last one more time.
+    value(registry.ready(room.id, members[0]!.id))
+    expect(registry.clockDelay(room.id)).toBe(20_000)
+
+    clock += 20_000
+    expect(registry.timeout(room.id)).toBe(room)
+    expect(room.session!.game.phase).toBe('in-round')
+    expect(room.session!.game.roundNumber).toBe(2)
+    expect(room.ready.size).toBe(0)
+  })
+
+  it('hands the host role over during a game too, so someone can bring everyone back', () => {
+    const { room, host, members } = startedGame('Tom')
+    registry.setConnected(room.id, host.id, false)
+
+    clock += 1_000
+    expect(registry.sweep().hostChanged).toEqual([room])
+    expect(room.hostId).toBe(members[0]!.id)
+  })
+
+  it('runs no countdown in the waiting room or once the game is over', () => {
+    const { room, host } = startedGame('Tom')
+    room.session = { ...room.session!, game: { ...room.session!.game, phase: 'finished' } }
+    registry.setConnected(room.id, host.id, true)
+    expect(registry.clockDelay(room.id)).toBeNull()
+
+    value(registry.replay(room.id, host.id))
+    expect(registry.clockDelay(room.id)).toBeNull()
+  })
+})

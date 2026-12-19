@@ -34,8 +34,10 @@ export interface ServerDeps {
   readonly limits?: Partial<Limits>
   /** How fast the server plays its own steps (the deal...). */
   readonly pacing?: Partial<Pacing>
+  /** How late the server acts on a countdown that ran out (ms). */
+  readonly clockGraceMs?: number
   readonly registry?: Partial<
-    Pick<RegistryOptions, 'now' | 'ids' | 'emptyRoomTtlMs' | 'hostGraceMs'>
+    Pick<RegistryOptions, 'now' | 'ids' | 'emptyRoomTtlMs' | 'hostGraceMs' | 'clocks'>
   >
   /** How often expired rooms are cleaned up. */
   readonly sweepIntervalMs?: number
@@ -88,6 +90,7 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
     isDraining: () => draining,
     limits: deps.limits,
     pacing: deps.pacing,
+    clockGraceMs: deps.clockGraceMs,
   })
 
   const sweepTimer = setInterval(() => rooms.sweep(), deps.sweepIntervalMs ?? 60_000)

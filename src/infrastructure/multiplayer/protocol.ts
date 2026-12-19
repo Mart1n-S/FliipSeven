@@ -147,6 +147,27 @@ export interface PublicGame {
   readonly seats: readonly (string | null)[]
   /** Between rounds: the members ready for the next round. */
   readonly ready: readonly string[]
+  /**
+   * The time left to whoever the game waits for: the player who draws or
+   * stops, the one who gives a special card, or, between rounds once
+   * someone is ready, everyone else. `null`: no clock runs.
+   */
+  readonly clock: TurnClock | null
+}
+
+/**
+ * A countdown, in durations rather than dates: the phones' clocks do not
+ * agree with the server's. A phone counts down from the moment it
+ * receives the state.
+ */
+export interface TurnClock {
+  /** The whole time given (ms): 30 s to draw or stop, 20 s to choose... */
+  readonly totalMs: number
+  /**
+   * What is left when the state was sent (ms). More than `totalMs` while
+   * the animation of a big moment plays: the countdown starts after it.
+   */
+  readonly leftMs: number
 }
 
 /**
