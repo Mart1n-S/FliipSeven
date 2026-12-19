@@ -138,6 +138,23 @@ describe('phone connection', () => {
     })
   })
 
+  it('answers TOO_MANY_ROOMS while the server is full, and lets the next one in once not', async () => {
+    const url = await start({ limits: { maxConnections: 1 } })
+    const first = phone(url)
+    expect((await first.connection.request('room:create', { pseudo: 'Léa' })).ok).toBe(true)
+
+    const turnedAway = phone(url)
+    expect(await turnedAway.connection.request('room:create', { pseudo: 'Noé' })).toEqual({
+      ok: false,
+      error: 'TOO_MANY_ROOMS',
+    })
+
+    first.connection.close()
+    await until(() => server?.io.of('/').sockets.size === 0)
+    const next = phone(url)
+    expect((await next.connection.request('room:create', { pseudo: 'Noé' })).ok).toBe(true)
+  })
+
   it('hears that the server is about to restart', async () => {
     const url = await start({ drainPollMs: 10 })
     const lea = phone(url)

@@ -22,6 +22,11 @@ export interface ServerConfig {
    * Kept below the platform's grace period (600 s) so it ends cleanly.
    */
   readonly drainTimeoutMs: number
+  /**
+   * Folder of the built page (`vite build --mode multi`), served by this
+   * server. `null`: no page (in development, Vite serves it).
+   */
+  readonly staticDir: string | null
 }
 
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error']
@@ -40,6 +45,7 @@ export function loadConfig(env: Record<string, string | undefined>): ServerConfi
     maxRooms: integer(env, 'MAX_ROOMS', 50, 1, 1000),
     maxPlayersPerRoom: integer(env, 'MAX_PLAYERS_PER_ROOM', MAX_PLAYERS, MIN_PLAYERS, MAX_PLAYERS),
     drainTimeoutMs: integer(env, 'DRAIN_TIMEOUT_MS', 570_000, 0, 3_600_000),
+    staticDir: optional(env.STATIC_DIR),
   }
 }
 
@@ -71,6 +77,10 @@ function origin(raw: string | undefined): string | null {
     throw new Error(`PUBLIC_ORIGIN must use http or https (got "${raw}").`)
   }
   return url.origin
+}
+
+function optional(raw: string | undefined): string | null {
+  return raw === undefined || raw.trim() === '' ? null : raw.trim()
 }
 
 function address(raw: string | undefined): string | null {

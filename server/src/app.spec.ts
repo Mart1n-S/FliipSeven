@@ -10,7 +10,7 @@ import {
   type PublicRoom,
   type ServerToClientEvents,
 } from '@/infrastructure/multiplayer/protocol'
-import { createFlip7Server, type Flip7Server, type ServerDeps } from './app'
+import { connectionCap, createFlip7Server, type Flip7Server, type ServerDeps } from './app'
 import { loadConfig } from './config'
 
 type Client = Socket<ServerToClientEvents, ClientToServerEvents>
@@ -288,6 +288,19 @@ describe('multiplayer server: protection', () => {
       ok: false,
       error: 'RATE_LIMITED',
     })
+  })
+})
+
+describe('multiplayer server: memory', () => {
+  it('takes every seat at once, plus a quarter for the phones not seated yet', () => {
+    expect(connectionCap(50, 18)).toBe(1125)
+    expect(connectionCap(1, 2)).toBe(3)
+  })
+
+  it('turns phones away once that many are connected, whatever their address', async () => {
+    await start({ MAX_ROOMS: '1', MAX_PLAYERS_PER_ROOM: '2' })
+    for (let i = 0; i < 3; i++) await phone()
+    await expect(phone()).rejects.toThrow('TOO_MANY_ROOMS')
   })
 })
 

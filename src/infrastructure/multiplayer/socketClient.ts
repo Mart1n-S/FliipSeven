@@ -81,8 +81,9 @@ export function connectToRoomServer(
       const onConnect = () => finish(null)
       const onError = (error: Error) => {
         // Refused by the server itself (too many connections from this
-        // address): Socket.IO will not retry this one on its own.
-        if (!socket.active) finish(error.message === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'NETWORK')
+        // address, or the server is full): Socket.IO will not retry this
+        // one on its own.
+        if (!socket.active) finish(refusal(error.message))
       }
       function finish(result: RequestError | null): void {
         clearTimeout(timer)
@@ -113,4 +114,9 @@ export function connectToRoomServer(
       socket.disconnect()
     },
   }
+}
+
+/** What a refused connection means for the player: the server says why. */
+function refusal(message: string): RequestError {
+  return message === 'RATE_LIMITED' || message === 'TOO_MANY_ROOMS' ? message : 'NETWORK'
 }

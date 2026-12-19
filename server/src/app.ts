@@ -11,6 +11,7 @@ import { guardedParser } from './net/guardedParser'
 import type { Pacing } from './game/table'
 import { attachRoomSockets, type Flip7Io, type Limits } from './net/roomSockets'
 import { RoomRegistry, type RegistryOptions } from './rooms/RoomRegistry'
+import { loadSite } from './site'
 
 export interface Flip7Server {
   readonly httpServer: HttpServer
@@ -52,6 +53,16 @@ const PING_TIMEOUT_MS = 20_000
 // The largest legitimate message is a few hundred bytes.
 const MAX_MESSAGE_BYTES = 16 * 1024
 
+/**
+ * Connections the server takes at once: every seat of every room, plus a
+ * quarter for the phones still on the home screen or coming back. Memory
+ * follows the connections (about 35 KB each, measured), so this is what
+ * keeps the server under the memory limit of its container.
+ */
+export function connectionCap(maxRooms: number, maxPlayersPerRoom: number): number {
+  return Math.ceil(maxRooms * maxPlayersPerRoom * 1.25)
+}
+
 export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): Flip7Server {
   const logger = deps.logger ?? silentLogger
   let draining = false
@@ -62,7 +73,13 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
     ...deps.registry,
   })
 
-  const httpServer = createServer(createHttpHandler({ isDraining: () => draining }))
+  const site =
+    config.staticDir === null
+      ? null
+      : loadSite(config.staticDir, { publicOrigin: config.publicOrigin })
+  if (site !== null) logger.info('page loaded', { files: site.fileCount })
+
+  const httpServer = createServer(createHttpHandler({ isDraining: () => draining, site }))
 
   const io: Flip7Io = new Server(httpServer, {
     path: SOCKET_PATH,
@@ -88,7 +105,10 @@ export function createFlip7Server(config: ServerConfig, deps: ServerDeps = {}): 
     random: deps.random ?? new CryptoRandomProvider(),
     trustProxy: config.trustProxy,
     isDraining: () => draining,
-    limits: deps.limits,
+    limits: {
+      maxConnections: connectionCap(config.maxRooms, config.maxPlayersPerRoom),
+      ...deps.limits,
+    },
     pacing: deps.pacing,
     clockGraceMs: deps.clockGraceMs,
   })

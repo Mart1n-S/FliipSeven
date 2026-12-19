@@ -6,9 +6,14 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push cancels the run in progress: on main, only the latest
+# commit is deployed.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   quality:
@@ -44,3 +49,97 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The multiplayer server's image. On every pull request it is built and
+  # started as the cluster runs it, to catch a broken image before the
+  # merge. On main it is then published, and deploy/k8s/flip7.yaml is
+  # pointed at it: the cluster follows main (GitOps).
+  image:
+    name: Multiplayer image
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the commit that points the cluster at the new image
+      packages: write # ghcr.io
+    env:
+      IMAGE: ghcr.io/mart1n-s/fliipseven
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Fresh base image, no layer reused from an earlier build: a stale
+      # cache can never ship an old Node. amd64 only: the cluster's node.
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          pull: true
+          no-cache: true
+          platforms: linux/amd64
+          load: true
+          tags: flip7:test
+
+      - name: Start it as the cluster does (uid 10001, read-only, no capabilities)
+        run: |
+          docker run -d --name flip7 -p 3000:3000 \
+            --read-only --tmpfs /tmp:size=64m --user 10001:10001 \
+            --cap-drop ALL --security-opt no-new-privileges flip7:test
+          for attempt in $(seq 1 30); do
+            curl -fs -o /dev/null http://localhost:3000/healthz && break
+            sleep 1
+          done
+          curl -fsS -o /dev/null http://localhost:3000/healthz
+          curl -fsS -o /dev/null http://localhost:3000/readyz
+          curl -fsS http://localhost:3000/ | grep -q '<div id="app">'
+          curl -fsSI http://localhost:3000/ | grep -qi '^content-security-policy:'
+          # A stop must be clean: SIGTERM, drain (no game here), exit 0.
+          docker stop --time 30 flip7
+          test "$(docker inspect --format '{{.State.ExitCode}}' flip7)" = 0
+          docker logs flip7
+
+      - name: Image tag
+        id: tag
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to ghcr.io
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The very image tested above, not a new build.
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker tag flip7:test "${IMAGE}:${TAG}"
+          docker push "${IMAGE}:${TAG}"
+
+      # Pushed with the workflow's own token: GitHub starts no workflow for
+      # it, so this commit does not run the CI (nor the Pages deploy) again.
+      - name: Point the cluster at the new image
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            git fetch --depth 1 origin main
+            git checkout -B gitops FETCH_HEAD
+            sed -i -E "s#^( *image: )${IMAGE}:[^ ]+\$#\1${IMAGE}:${TAG}#" deploy/k8s/flip7.yaml
+            grep -q "^ *image: ${IMAGE}:${TAG}\$" deploy/k8s/flip7.yaml
+            if git diff --quiet; then
+              echo "deploy/k8s/flip7.yaml already uses ${TAG}"
+              exit 0
+            fi
+            git commit -qam "déploiement : serveur multijoueur ${TAG}"
+            git push origin gitops:main && exit 0
+          done
+          exit 1

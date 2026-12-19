@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
   // Tests run the real one: they cover the multiplayer screens too.
   const multiplayer =
     mode === 'test' || loadEnv(mode, fromRoot('.'), 'VITE_').VITE_MULTIPLAYER === 'true'
+  // GitHub Pages serves the solo version under https://mart1n-s.github.io/FliipSeven/;
+  // the multiplayer server serves its version at the root of its own address.
+  const base = mode === 'multi' ? '/' : '/FliipSeven/'
   const soloOnly = multiplayer
     ? []
     : [
@@ -25,9 +28,8 @@ export default defineConfig(({ mode }) => {
       ]
 
   return {
-    // Served under https://mart1n-s.github.io/FliipSeven/ on GitHub Pages.
     // The router uses hash history, so no 404 fallback is needed.
-    base: '/FliipSeven/',
+    base,
     plugins: [
       vue(),
       tailwindcss(),
@@ -56,8 +58,8 @@ export default defineConfig(({ mode }) => {
           lang: 'fr',
           // Set so the manifest works whatever the deployment subpath
           // (GitHub Pages serves under /FliipSeven/).
-          scope: '/FliipSeven/',
-          start_url: '/FliipSeven/',
+          scope: base,
+          start_url: base,
           icons: [
             {
               src: 'pwa-192x192.png',
