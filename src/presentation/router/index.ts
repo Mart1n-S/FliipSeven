@@ -13,6 +13,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/presentation/views/SetupView.vue'),
   },
   {
+    path: '/robots',
+    name: 'bots',
+    component: () => import('@/presentation/views/BotSetupView.vue'),
+  },
+  {
     path: '/game',
     name: 'game',
     component: () => import('@/presentation/views/GameView.vue'),

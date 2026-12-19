@@ -5,6 +5,7 @@ import { h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { browserMultiplayerStorage } from '@/infrastructure/multiplayer/seatStorage'
 import * as solo from '@/presentation/multiplayer.solo'
+import { useGameStore } from '@/presentation/stores/gameStore'
 import { setRoomStoreDeps } from '@/presentation/stores/roomStore'
 import { fakeServer } from '@/presentation/stores/roomStore.fakes'
 import HomeView from '@/presentation/views/HomeView.vue'
@@ -27,7 +28,7 @@ async function openHome() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'home', component: HomeView },
-      ...['setup', 'game', 'multi', 'lobby'].map((name) => ({
+      ...['setup', 'bots', 'game', 'multi', 'lobby'].map((name) => ({
         path: `/${name}`,
         name,
         component: Empty,
@@ -132,5 +133,72 @@ describe('HomeView: way back to a multiplayer room', () => {
 
   it('has no seat to give up in the solo build', async () => {
     expect(await solo.quitSavedRoom()).toBeNull()
+  })
+})
+
+describe('HomeView: the ways to play', () => {
+  it('shows the three ways to play, each with a word on what it means', async () => {
+    const { wrapper } = await openHome()
+
+    const one = wrapper.get('[data-testid="mode-one-phone"]')
+    expect(one.text()).toContain('Sur un seul téléphone')
+    expect(one.text()).toContain('On se le passe à chaque tour')
+    const robots = wrapper.get('[data-testid="mode-robots"]')
+    expect(robots.text()).toContain('Contre des robots')
+    expect(robots.text()).toContain('En solo')
+    const online = wrapper.get('[data-testid="play-together"]')
+    expect(online.text()).toContain('Jouer à plusieurs')
+    expect(online.text()).toContain('chacun sur son téléphone')
+    // Each one has its picture.
+    expect(wrapper.findAll('button svg[aria-hidden="true"]').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('leads to each setup screen', async () => {
+    for (const [testid, route] of [
+      ['mode-one-phone', 'setup'],
+      ['mode-robots', 'bots'],
+      ['play-together', 'multi'],
+    ] as const) {
+      const { wrapper, router } = await openHome()
+      await wrapper.get(`[data-testid="${testid}"]`).trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe(route)
+      wrapper.unmount()
+    }
+  })
+
+  it('asks before a new game against robots erases the saved one', async () => {
+    useGameStore().newGame(['Alice', 'Bob'])
+    const { wrapper, router } = await openHome()
+    expect(wrapper.text()).toContain('Reprendre la partie')
+
+    await wrapper.get('[data-testid="mode-robots"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('Écraser la partie en cours ?')
+    expect(router.currentRoute.value.name).toBe('home')
+
+    await dialog
+      .findAll('button')
+      .find((b) => b.text() === 'Nouvelle partie')
+      ?.trigger('click')
+    await flushPromises()
+    expect(useGameStore().game).toBeNull()
+    expect(router.currentRoute.value.name).toBe('bots')
+  })
+
+  it('keeps the saved game when the new one is called off', async () => {
+    useGameStore().newGame(['Alice', 'Bob'])
+    const { wrapper, router } = await openHome()
+
+    await wrapper.get('[data-testid="mode-one-phone"]').trigger('click')
+    await wrapper
+      .get('[role="dialog"]')
+      .findAll('button')
+      .find((b) => b.text() === 'Annuler')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(useGameStore().game).not.toBeNull()
+    expect(router.currentRoute.value.name).toBe('home')
   })
 })

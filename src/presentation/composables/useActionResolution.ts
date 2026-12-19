@@ -19,8 +19,10 @@ export interface TargetChoice {
   readonly hand: PlayerHandSnapshot
   /** The player who drew the card (targeting oneself is allowed). */
   readonly isOrigin: boolean
-  /** Online: the player of this phone. */
+  /** Online, or against robots: the player of this phone. */
   readonly isYou: boolean
+  /** Against robots: a seat the phone plays by itself. */
+  readonly isBot?: boolean
 }
 
 /**

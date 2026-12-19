@@ -2,15 +2,34 @@
 
 Une adaptation web responsive du jeu de cartes **Flip 7** (créé par Eric Olsen, The Op Games).
 
-> **Sur un seul téléphone qu'on se passe, ou chacun sur le sien.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
+> **Sur un seul téléphone qu'on se passe, chacun sur le sien, ou en solo contre des robots.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
 
 ## 📱 Accès en ligne
 
-👉 **[Flip 7 - version complète](https://flip7.martinsimon-dev.fr/#/)** : sur un seul téléphone **et** « Jouer à plusieurs », où chaque joueur suit la partie sur son propre téléphone. Un serveur (Node.js + Socket.IO, en WebSocket) fait autorité : il mélange, pioche et applique les règles, les téléphones n'envoient que leurs choix. On rejoint une partie avec son code, son lien ou son QR code.
+👉 **[Flip 7 - version complète](https://flip7.martinsimon-dev.fr/#/)** : sur un seul téléphone, contre des robots **et** « Jouer à plusieurs », où chaque joueur suit la partie sur son propre téléphone. Un serveur (Node.js + Socket.IO, en WebSocket) fait autorité : il mélange, pioche et applique les règles, les téléphones n'envoient que leurs choix. On rejoint une partie avec son code, son lien ou son QR code.
 
-👉 **[Flip 7 - GitHub Pages](https://mart1n-s.github.io/FliipSeven/#/)** : la version sur un seul téléphone, sans serveur.
+👉 **[Flip 7 - GitHub Pages](https://mart1n-s.github.io/FliipSeven/#/)** : sur un seul téléphone ou contre des robots, sans serveur (les robots jouent dans le navigateur).
 
-> Compatible PWA : installable sur l'écran d'accueil de votre téléphone. Le jeu sur un seul téléphone fonctionne hors-ligne après une première ouverture en ligne ; « Jouer à plusieurs » demande une connexion.
+> Compatible PWA : installable sur l'écran d'accueil de votre téléphone. Le jeu sur un seul téléphone et contre des robots fonctionne hors-ligne après une première ouverture en ligne ; « Jouer à plusieurs » demande une connexion.
+
+## 📸 Aperçu
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/apercu/01-accueil.png" alt="Écran d'accueil : sur un seul téléphone, contre des robots ou à plusieurs, chaque mode avec son icône et une phrase d'explication" width="200"><br><sub>Trois façons de jouer</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/02-robots.png" alt="Réglage d'une partie contre des robots : son pseudo et le nombre de robots, de 1 à 17" width="200"><br><sub>Contre des robots</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/03-partie.png" alt="La table en cours de manche : les cartes de chacun, les points de la manche et le total provisoire, les robots marqués d'une icône" width="200"><br><sub>La table pendant la manche</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/04-cible.png" alt="Choix du joueur qui reçoit une carte Trois à la suite, avec ses cartes, ses points de la manche et son total" width="200"><br><sub>Choisir qui reçoit la carte</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="25%"><img src="docs/apercu/05-animation.png" alt="Animation plein écran d'une élimination : deux 7, le joueur sort de la manche" width="200"><br><sub>Les moments forts en grand</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/06-decompte.png" alt="Décompte de fin de manche : mains finales, points gagnés et nouveaux totaux" width="200"><br><sub>Le décompte de la manche</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/07-podium.png" alt="Podium de fin de partie, puis Rejouer ou Retour à l'accueil" width="200"><br><sub>Le podium</sub></td>
+    <td align="center" width="25%"><img src="docs/apercu/08-salle.png" alt="Salle d'attente d'une partie à plusieurs : code de la salle à copier, lien à partager, QR code et joueurs" width="200"><br><sub>À plusieurs : la salle d'attente</sub></td>
+  </tr>
+</table>
+
+<p align="center"><img src="docs/apercu/09-ordinateur.png" alt="La table sur ordinateur, en thème clair : six joueurs sur deux colonnes, dont cinq robots" width="820"><br><sub>Sur ordinateur, en thème clair : la table sur deux colonnes</sub></p>
 
 ## 🎯 Principe du jeu
 
@@ -78,6 +97,8 @@ server/                 # Serveur multijoueur : réutilise domain/ et applicatio
 ```
 
 En multijoueur, le serveur fait autorité : il mélange, distribue et applique les règles avec le même moteur que le jeu solo. Les téléphones n'envoient que des intentions (créer, rejoindre, lancer…) et l'ordre du paquet ne quitte jamais le serveur. Rien n'est stocké : les salles vivent en mémoire, sans compte ni base de données.
+
+Les robots jouent dans le navigateur (`src/application/bots/`), sans serveur. Ils ne reçoivent que la table visible, sans le paquet ni la défausse : ils ne peuvent pas connaître les prochaines cartes, et comptent celles déjà sorties comme le ferait un joueur attentif.
 
 **Avantage clé** : Le moteur de jeu (domaine + cas d'usage) est entièrement testable sans Vue. Les règles ne dépendent jamais du framework.
 
@@ -214,11 +235,20 @@ Le serveur multijoueur, lui, suit `main` en GitOps :
 - Choix de la cible d'une carte Stop, Trois à la suite ou Seconde Chance : cartes, points de la manche et total provisoire de chaque joueur (total d'avant la manche + manche), sans avoir à revenir à la table
 - Historique : chaque fin de manche détaille le score d'avant, les points de la manche et le nouveau total
 - Pendant la manche, chaque joueur voit en grand ses points de la manche, et dessous son total provisoire détaillé (« 64 + 17 = 81 »)
+- Écran d'accueil : chaque façon de jouer (sur un seul téléphone, contre des robots, à plusieurs) a son icône et une phrase qui l'explique
 - Écran d'accueil avec un accès direct aux règles et « Comment jouer » : 8 exemples à faire défiler (piocher ou s'arrêter, doublon, Flip 7, cartes bonus, Seconde Chance, carte Stop, Trois à la suite, fin de partie à 200 points). Chacun s'affiche terminé et se rejoue avec son bouton « Lire » (pause et reprise possibles), un seul à la fois
 - Fin de partie animée : podium des trois premiers, puis « Rejouer » avec les mêmes joueurs. Si la manche se termine sur une animation (Flip 7, élimination, carte Stop), la table reste affichée dessous et l'écran de fin de manche ou le podium n'apparaît qu'une fois l'animation terminée
 - Confirmation avant de quitter une partie, à tout moment
 - Une couleur par joueur selon sa place autour de la table, et un jeton « D » sur l'avatar du Donneur
 - Design responsive mobile-first
+
+### Jouer contre des robots (les deux versions)
+
+- En solo sur un seul téléphone, face à 1 à 17 robots (un robot est prévu d'office), avec les mêmes règles qu'une partie à plusieurs
+- Les robots ne trichent pas : ils ne voient que la table (cartes posées, scores), jamais le paquet, et estiment le risque de doublon d'après les cartes déjà sorties
+- Ils piochent ou s'arrêtent selon ce risque et les points en jeu, choisissent la cible de leurs cartes Stop, Trois à la suite et Seconde Chance, et jouent après les animations, un peu plus d'une seconde par coup
+- Les boutons n'apparaissent qu'au tour du joueur humain ; les robots sont marqués d'une icône à la table
+- Sans serveur : disponible sur GitHub Pages et hors-ligne, avec reprise après rechargement face aux mêmes robots
 
 ### Jouer à plusieurs (version complète)
 
@@ -229,10 +259,6 @@ Le serveur multijoueur, lui, suit `main` en GitOps :
 - Minuteurs (30 s pour piocher ou s'arrêter, 20 s pour choisir une cible) : un temps écoulé ne profite jamais à l'absent, et un joueur parti trop longtemps est mis en pause
 - « Prêt » entre les manches, « Rejouer » en fin de partie avec le même code
 - Mise à jour du serveur sans couper les parties en cours
-
-## 🔜 Futures versions
-
-- **Jouer contre des robots** – une partie sur un seul téléphone face à un ou plusieurs robots, qui ne connaissent que ce qui est visible sur la table.
 
 ## 📝 Licence
 

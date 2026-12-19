@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { ActionCard } from '@/domain/entities/Card'
 import Avatar from '@/presentation/components/Avatar.vue'
 import CardView from '@/presentation/components/CardView.vue'
+import ModeIcon from '@/presentation/components/ModeIcon.vue'
 import TimerBar from '@/presentation/components/TimerBar.vue'
 import type { TargetChoice } from '@/presentation/composables/useActionResolution'
 import type { Countdown } from '@/presentation/composables/useCountdown'
@@ -77,7 +78,11 @@ function provisional(choice: TargetChoice): number {
 
 /** Screen readers get the scores in words instead of bare numbers. */
 function ariaLabel(choice: TargetChoice): string {
-  const name = choice.isYou ? `${choice.pseudo} (toi)` : choice.pseudo
+  const name = choice.isYou
+    ? `${choice.pseudo} (toi)`
+    : choice.isBot
+      ? `${choice.pseudo} (robot)`
+      : choice.pseudo
   const who = choice.isOrigin ? `${name} (a pioché la carte)` : name
   const sc = choice.hand.secondChance ? ', a une Seconde Chance' : ''
   return (
@@ -154,6 +159,12 @@ function ariaLabel(choice: TargetChoice): string {
                     (toi)</span
                   ></span
                 >
+                <ModeIcon
+                  v-if="choice.isBot"
+                  mode="robots"
+                  class="size-4 shrink-0 text-text-tertiary"
+                  data-testid="bot-mark"
+                />
                 <span
                   v-if="choice.isOrigin"
                   class="shrink-0 rounded-full bg-surface-overlay px-2 py-0.5 text-[11px] font-semibold text-text-secondary"

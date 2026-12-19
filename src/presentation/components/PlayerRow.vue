@@ -8,6 +8,7 @@ import type { ActionKind } from '@/domain/value-objects/ActionKind'
 import type { CardId } from '@/domain/value-objects/CardId'
 import Avatar from '@/presentation/components/Avatar.vue'
 import CardView from '@/presentation/components/CardView.vue'
+import ModeIcon from '@/presentation/components/ModeIcon.vue'
 import StatusBadge from '@/presentation/components/StatusBadge.vue'
 
 const props = defineProps<{
@@ -19,8 +20,10 @@ const props = defineProps<{
   isDealer: boolean
   /** When set, the matching card on the row plays the flash-in animation. */
   highlightedCardId?: CardId | null
-  /** Online: this phone's own row. */
+  /** Online, or against robots: this phone's own row. */
   isYou?: boolean
+  /** Against robots: a seat the phone plays by itself. */
+  isBot?: boolean
   /** Online: the player has lost their connection. */
   away?: boolean
   /**
@@ -180,6 +183,14 @@ const isEmpty = computed(
           {{ player.pseudo }}
           <span v-if="isYou" class="font-normal text-text-tertiary">(toi)</span>
         </span>
+        <template v-if="isBot">
+          <ModeIcon
+            mode="robots"
+            class="size-4 shrink-0 text-text-tertiary"
+            data-testid="bot-mark"
+          />
+          <span class="sr-only">(robot)</span>
+        </template>
         <span v-if="target" class="sr-only" data-testid="targetable">(peut recevoir la carte)</span>
         <span
           v-if="away"
