@@ -137,6 +137,33 @@ export type HistoryEntry =
       readonly playerPseudo: string
       readonly timestamp: string
     }
+  | {
+      // Online play: the player the game waited for ran out of time.
+      readonly kind: 'timeout'
+      readonly playerPseudo: string
+      readonly outcome: TimeoutOutcome
+      /** The special card the player had to give (`took` and `gave`). */
+      readonly card: ActionCard | null
+      /** Who received it (`took`: the player; `gave`: someone else). */
+      readonly targetPseudo: string | null
+      readonly timestamp: string
+    }
+  | {
+      // Online play: away since running out of time twice in a row, the
+      // player sits this round out.
+      readonly kind: 'paused'
+      readonly playerPseudo: string
+      readonly timestamp: string
+    }
+
+/**
+ * What a timeout did. On their turn the player draws a card for them
+ * (`drew`), or stops with their points after running out of time twice
+ * in a row (`stayed`). The special card they had to give goes to them
+ * (`took`), or to the next player who can receive it when they cannot
+ * (`gave`).
+ */
+export type TimeoutOutcome = 'drew' | 'stayed' | 'took' | 'gave'
 
 export function nowIso(): string {
   return new Date().toISOString()

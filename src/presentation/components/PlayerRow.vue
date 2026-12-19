@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import type { Player } from '@/domain/entities/Player'
 import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import { calculateRoundScore } from '@/domain/rules/score'
+import type { ActionKind } from '@/domain/value-objects/ActionKind'
 import type { CardId } from '@/domain/value-objects/CardId'
 import Avatar from '@/presentation/components/Avatar.vue'
 import CardView from '@/presentation/components/CardView.vue'
@@ -22,8 +23,12 @@ const props = defineProps<{
   isYou?: boolean
   /** Online: the player has lost their connection. */
   away?: boolean
-  /** Online: someone else is choosing, and this player may receive the card. */
-  targetable?: boolean
+  /**
+   * Online: someone is choosing who receives their special card, and this
+   * player may: the card, and this player's place (`order`) among the
+   * `count` possible ones.
+   */
+  target?: { card: ActionKind; order: number; count: number } | null
   /** Trois à la suite: the cards this player must still receive. */
   forcedRemaining?: number | null
 }>()
@@ -48,6 +53,22 @@ const provisionalTotal = computed(() => props.player.totalScore + roundScore.val
 
 const isBusted = computed(() => props.state?.status === 'busted')
 const isFrozen = computed(() => props.state?.status === 'frozen')
+const isPaused = computed(() => props.state?.status === 'paused')
+
+/** Time for the glow to go round every possible player once (s). */
+const SWEEP_STEP_S = 0.5
+const SWEEP_MIN_S = 1.6
+
+/** The glow of the possible players goes from one to the next, as if the card hesitated. */
+const targetStyle = computed(() => {
+  const target = props.target
+  if (!target) return undefined
+  const sweep = Math.max(SWEEP_MIN_S, target.count * SWEEP_STEP_S)
+  return {
+    animationDuration: `${sweep}s`,
+    animationDelay: `${(target.order * sweep) / target.count}s`,
+  }
+})
 
 /** On a doublon: the two cards of the same number. */
 const duplicateIds = computed<ReadonlySet<CardId>>(() => {
@@ -96,9 +117,11 @@ const scoreColor = computed(() => {
 /**
  * Container styling: a mint ring on the seat whose turn it is, a gold ring
  * on a Flip 7, the light blue of the Stop card, a red tint on a doublon.
+ * The possible players for a special card glow in the color of the card.
  */
 const containerClass = computed(() => {
-  if (props.targetable) return 'target-pulse'
+  if (props.target) return `target-glow target-${props.target.card}`
+  if (isPaused.value) return 'opacity-60 ring-1 ring-surface-border'
   if (props.forcedRemaining) return 'ring-2 ring-accent-three shadow-lg shadow-accent-three/20'
   if (props.isActive) return 'ring-2 ring-status-active shadow-lg shadow-status-active/15'
   if (props.state?.status === 'flip7') return 'ring-2 ring-status-flip7'
@@ -134,6 +157,7 @@ const isEmpty = computed(
   <article
     class="relative rounded-2xl bg-surface-raised px-3 py-2.5 transition-shadow duration-200 lg:px-3.5 lg:py-3"
     :class="containerClass"
+    :style="targetStyle"
     :aria-current="isActive ? 'true' : undefined"
   >
     <div class="flex items-center gap-2.5 lg:gap-3">
@@ -156,9 +180,7 @@ const isEmpty = computed(
           {{ player.pseudo }}
           <span v-if="isYou" class="font-normal text-text-tertiary">(toi)</span>
         </span>
-        <span v-if="targetable" class="sr-only" data-testid="targetable"
-          >(peut recevoir la carte)</span
-        >
+        <span v-if="target" class="sr-only" data-testid="targetable">(peut recevoir la carte)</span>
         <span
           v-if="away"
           class="shrink-0 text-[12px] font-semibold text-status-busted-text"
@@ -263,7 +285,7 @@ const isEmpty = computed(
     </div>
 
     <p v-else-if="state" class="mt-1 pl-[46px] text-[13px] text-text-tertiary lg:pl-[52px]">
-      Aucune carte pour l'instant
+      {{ isPaused ? 'Ne joue pas cette manche' : "Aucune carte pour l'instant" }}
     </p>
   </article>
 </template>

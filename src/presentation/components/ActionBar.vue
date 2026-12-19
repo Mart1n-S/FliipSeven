@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import Avatar from '@/presentation/components/Avatar.vue'
+import TimerBar from '@/presentation/components/TimerBar.vue'
+import type { Countdown } from '@/presentation/composables/useCountdown'
 
 withDefaults(
   defineProps<{
@@ -16,12 +18,14 @@ withDefaults(
      */
     canStay?: boolean
     /**
-     * Online: `true` on the phone of the player whose turn it is ("À toi !"),
+     * Online: `true` on the phone of the player whose turn it is ("A toi !"),
      * `false` on the others (no buttons). `null`: one phone for everyone.
      */
     yourTurn?: boolean | null
+    /** Online: the time left to the player whose turn it is. */
+    timer?: Countdown | null
   }>(),
-  { currentSeat: null, disabled: false, canStay: true, yourTurn: null },
+  { currentSeat: null, disabled: false, canStay: true, yourTurn: null, timer: null },
 )
 
 const emit = defineEmits<{
@@ -44,7 +48,7 @@ const emit = defineEmits<{
         class="mb-2.5 text-center font-display text-xl font-black text-status-active-text md:mb-3 md:text-2xl"
         data-testid="your-turn"
       >
-        À toi !
+        A toi !
       </p>
       <p
         v-else
@@ -55,6 +59,12 @@ const emit = defineEmits<{
         Au tour de
         <span class="font-semibold text-text-primary">{{ currentPseudo }}</span>
       </p>
+      <TimerBar
+        v-if="timer"
+        :left-ms="timer.leftMs"
+        :total-ms="timer.totalMs"
+        :class="yourTurn === false ? 'mt-2' : 'mb-2.5 md:mb-3'"
+      />
 
       <div v-if="yourTurn !== false" class="flex gap-2 md:gap-4">
         <button

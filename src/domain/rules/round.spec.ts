@@ -104,6 +104,31 @@ describe('startRound', () => {
   it.each<GamePhase>(['in-round', 'finished'])('throws from phase %s', (phase) => {
     expect(() => startRound({ ...freshGame(), phase })).toThrow(/Cannot start/)
   })
+
+  it('leaves the paused seats out of the deal and of the turn', () => {
+    // Dealer 2: the deal would go 0, 1, 2. Seat 0 sits out.
+    const base: GameState = { ...freshGame(), dealerIndex: 2 }
+    const game = startRound(base, [0])
+
+    expect(game.round?.playerStates.map((s) => s.status)).toEqual(['paused', 'active', 'active'])
+    expect(game.dealQueue).toEqual([1, 2])
+    expect(game.round?.activePlayerIndex).toBe(1)
+  })
+
+  it('keeps the dealer in the deal when another seat sits out', () => {
+    const base: GameState = { ...freshGame(), dealerIndex: 0 }
+    const game = startRound(base, [2])
+
+    expect(game.dealQueue).toEqual([1, 0])
+    expect(game.round?.activePlayerIndex).toBe(1)
+  })
+
+  it('pauses nobody when everyone would be paused', () => {
+    const game = startRound(freshGame(), [0, 1, 2])
+
+    expect(game.round?.playerStates.every((s) => s.status === 'active')).toBe(true)
+    expect(game.dealQueue).toEqual([1, 2, 0])
+  })
 })
 
 // ---------- endRound ----------

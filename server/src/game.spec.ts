@@ -13,7 +13,7 @@ import {
   type PublicGame,
   type ServerToClientEvents,
 } from '@/infrastructure/multiplayer/protocol'
-import { createFlip7Server, type Flip7Server } from './app'
+import { createFlip7Server, type Flip7Server, type ServerDeps } from './app'
 import { loadConfig } from './config'
 
 /*
@@ -37,8 +37,8 @@ afterEach(async () => {
   server = null
 })
 
-async function start(pacing = INSTANT): Promise<Flip7Server> {
-  server = createFlip7Server(loadConfig({}), { random: zero, pacing })
+async function start(pacing = INSTANT, extra: ServerDeps = {}): Promise<Flip7Server> {
+  server = createFlip7Server(loadConfig({}), { random: zero, pacing, ...extra })
   baseUrl = `http://localhost:${await server.listen(0)}`
   return server
 }
@@ -103,8 +103,8 @@ const turnOf = (game: PublicGame): Turn => currentTurn(game.table)
 const settled = (game: PublicGame) => turnOf(game).kind !== 'auto'
 
 /** Léa (host) and Tom in a started game, the deal over. */
-async function gameForTwo(pacing = INSTANT) {
-  await start(pacing)
+async function gameForTwo(pacing = INSTANT, extra: ServerDeps = {}) {
+  await start(pacing, extra)
   const lea = await phone()
   const created: JoinResult = data(await call(lea, 'room:create', { pseudo: 'Léa' }))
   lea.memberId = created.credentials.memberId
@@ -235,9 +235,34 @@ describe('online game', () => {
       await until(lea, () => lea.journal.length > before)
     }
 
+    // The next player's countdown only starts once the animation is over.
+    const clock = lea.game!.clock!
+    expect(clock.leftMs).toBeGreaterThan(clock.totalMs)
+
     const [next] = whoPlays(lea, tom)
     expect(await call(next, 'game:draw', {})).toEqual({ ok: false, error: 'TOO_EARLY' })
     expect(await call(next, 'game:stay', {})).toEqual({ ok: false, error: 'TOO_EARLY' })
+  })
+
+  it('moves on by itself when nobody plays, and starts the next round without the latecomers', async () => {
+    const short = { decideMs: 120, chooseMs: 120, readyMs: 120 }
+    const { lea, tom } = await gameForTwo(INSTANT, { registry: { clocks: short }, clockGraceMs: 0 })
+    // The first state where a player must act carries their countdown.
+    expect(lea.updates.find((u) => settled(u.game))?.game.clock?.totalMs).toBe(120)
+
+    // Nobody plays: a card is drawn for each player, then each one stops.
+    await until(lea, (g) => g.table.phase === 'between-rounds')
+    const outcomes = lea.journal.flatMap((e) => (e.kind === 'timeout' ? [e.outcome] : []))
+    expect(outcomes).toEqual(['drew', 'drew', 'stayed', 'stayed'])
+    expect(lea.game!.clock).toBeNull()
+    await until(tom, () => tom.journal.length === lea.journal.length)
+    expect(tom.journal).toEqual(lea.journal)
+
+    // Léa is ready, Tom never taps: the round starts anyway.
+    data(await call(lea, 'game:ready', {}))
+    const readyState = lea.updates.find((u) => u.game.ready.includes(lea.memberId))
+    expect(readyState?.game.clock?.totalMs).toBe(120)
+    await until(tom, (g) => g.table.roundNumber === 2)
   })
 
   it('refuses a malformed move', async () => {

@@ -8,7 +8,9 @@ import {
   snapshotHand,
   type HistoryEntry,
   type PlayerHandSnapshot,
+  type TimeoutOutcome,
 } from '@/application/session/journal'
+import { currentTurn } from '@/application/session/turn'
 import {
   isActionCard,
   isNumberCard,
@@ -72,6 +74,17 @@ export type GameEvent =
   // could draw, so the round was force-ended with everyone keeping their
   // points. Surfaced so this rare situation is not silent.
   | { kind: 'deck-empty' }
+  // Online play: the player the game waited for ran out of time.
+  | {
+      kind: 'timeout'
+      playerIndex: number
+      playerPseudo: string
+      outcome: TimeoutOutcome
+      /** The special card the player had to give (`took` and `gave`). */
+      card: ActionCard | null
+      /** Who received it (`took`: the player; `gave`: someone else). */
+      targetPseudo: string | null
+    }
 
 /**
  * Why the round that just ended came to a close. Surfaced at the top of
@@ -272,10 +285,17 @@ export function sessionResolve(
   )
 }
 
-/** Open the next round (between rounds only). */
-export function sessionStartNextRound(deps: Pick<SessionDeps, 'now'>, session: Session): Session {
+/**
+ * Open the next round (between rounds only). `paused` (online play): the
+ * seats that sit it out, see {@link startRound}.
+ */
+export function sessionStartNextRound(
+  deps: Pick<SessionDeps, 'now'>,
+  session: Session,
+  paused: readonly number[] = [],
+): Session {
   const now = deps.now ?? nowIso
-  const game = startRound(session.game)
+  const game = startRound(session.game, paused)
   const entries: HistoryEntry[] =
     game.round === null
       ? []
@@ -286,6 +306,11 @@ export function sessionStartNextRound(deps: Pick<SessionDeps, 'now'>, session: S
             dealerPseudo: game.players[game.dealerIndex]?.pseudo ?? '',
             timestamp: now(),
           },
+          ...game.round.playerStates.flatMap((state, i): HistoryEntry[] =>
+            state.status === 'paused'
+              ? [{ kind: 'paused', playerPseudo: game.players[i]?.pseudo ?? '', timestamp: now() }]
+              : [],
+          ),
         ]
   return {
     ...session,
@@ -339,7 +364,94 @@ export function sessionRemovePlayer(
   )
 }
 
+/**
+ * Online play: timeouts in a row after which the player stops on their
+ * turn, and sits the next rounds out while still away.
+ */
+export const TIMEOUTS_BEFORE_STOP = 2
+
+/**
+ * Online play: the player the game waits for ran out of time. Never to
+ * their advantage, so that leaving and coming back dodges nothing:
+ *
+ *  - Drawing or stopping: a card is drawn for them. At their
+ *    {@link TIMEOUTS_BEFORE_STOP}th timeout in a row they stop instead,
+ *    keeping their points.
+ *  - Choosing who receives a special card: it goes to them. When they
+ *    cannot receive it (a Seconde Chance they already have, or they are
+ *    out of the round), it goes to the next player in seat order who can.
+ *
+ * `timeoutsInARow`: the player's earlier timeouts, with no move of theirs
+ * since. The session is returned as is when the game waits for nobody
+ * (the server deals, or the round is over).
+ */
+export function sessionTimeout(
+  deps: SessionDeps,
+  session: Session,
+  timeoutsInARow: number,
+): Session {
+  const now = deps.now ?? nowIso
+  const game = session.game
+  const turn = currentTurn(game)
+  if (turn.kind !== 'decide' && turn.kind !== 'choose') return session
+
+  const playerIndex = turn.seat
+  const playerPseudo = game.players[playerIndex]?.pseudo ?? ''
+  const target = turn.kind === 'choose' ? timeoutTarget(turn.targets, playerIndex, game) : null
+  const outcome: TimeoutOutcome =
+    turn.kind === 'choose'
+      ? target === playerIndex
+        ? 'took'
+        : 'gave'
+      : timeoutsInARow + 1 >= TIMEOUTS_BEFORE_STOP
+        ? 'stayed'
+        : 'drew'
+
+  const card = turn.kind === 'choose' ? (game.pendingAction?.card ?? null) : null
+  const targetPseudo = target === null ? null : (game.players[target]?.pseudo ?? null)
+  const event: GameEvent = {
+    kind: 'timeout',
+    playerIndex,
+    playerPseudo,
+    outcome,
+    card,
+    targetPseudo,
+  }
+  const marked: Session = {
+    ...session,
+    history: append(session.history, [
+      { kind: 'timeout', playerPseudo, outcome, card, targetPseudo, timestamp: now() },
+    ]),
+  }
+
+  const next =
+    outcome === 'drew'
+      ? sessionDraw(deps, marked)
+      : outcome === 'stayed'
+        ? sessionStay(deps, marked)
+        : sessionResolve(deps, marked, target)
+  // The banner says why, unless the move brought its own news (a doublon,
+  // a Stop card...) or ended the round (its own screen says it).
+  return next.game.phase === 'in-round' && next.lastEvent === null
+    ? { ...next, lastEvent: event }
+    : next
+}
+
 // ----- internals -----------------------------------------------------
+
+/**
+ * Who receives the special card of a player out of time: the player, or
+ * else the first player after them in seat order who can.
+ */
+function timeoutTarget(targets: readonly number[], origin: number, game: GameState): number {
+  const n = game.players.length
+  for (let step = 0; step < n; step += 1) {
+    const seat = (origin + step) % n
+    if (targets.includes(seat)) return seat
+  }
+  // `choose` always comes with at least two possible players.
+  return targets[0] as number
+}
 
 /** Same array when nothing is added, so watchers on the journal stay quiet. */
 function append(

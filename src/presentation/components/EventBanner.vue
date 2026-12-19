@@ -17,7 +17,22 @@ const ACTION_LABEL = {
   'second-chance': 'Seconde Chance',
 } as const
 
-type Icon = 'cross' | 'star' | 'padlock' | 'heart' | 'three' | 'flag' | 'empty'
+type Icon = 'cross' | 'star' | 'padlock' | 'heart' | 'three' | 'flag' | 'empty' | 'clock'
+
+/** What happened when the time ran out. */
+function timeoutText(e: Extract<GameEvent, { kind: 'timeout' }>): string {
+  const card = `La carte ${e.card === null ? 'spéciale' : ACTION_LABEL[e.card.action]}`
+  switch (e.outcome) {
+    case 'drew':
+      return `Une carte est piochée pour ${e.playerPseudo}.`
+    case 'stayed':
+      return `${e.playerPseudo} s'arrête et garde ses points.`
+    case 'took':
+      return `${card} revient à ${e.playerPseudo}.`
+    case 'gave':
+      return `${card} va à ${e.targetPseudo ?? ''}.`
+  }
+}
 
 /**
  * Per-kind banner data: a short headline, one line of detail, the tint
@@ -105,6 +120,13 @@ const style = computed<BannerStyle>(() => {
         icon: 'empty',
         ...BLUE,
       }
+    case 'timeout':
+      return {
+        headline: `Temps écoulé pour ${e.playerPseudo}`,
+        sub: timeoutText(e),
+        icon: 'clock',
+        ...BLUE,
+      }
     default: {
       const _exhaustive: never = e
       return { headline: String(_exhaustive), sub: '', icon: 'flag', ...BLUE }
@@ -152,6 +174,10 @@ const style = computed<BannerStyle>(() => {
         </template>
         <template v-else-if="style.icon === 'empty'">
           <rect x="5" y="4" width="14" height="16" rx="2" stroke-dasharray="3 3" />
+        </template>
+        <template v-else-if="style.icon === 'clock'">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v5l3 2" />
         </template>
         <template v-else>
           <path d="M5 21V4" />
