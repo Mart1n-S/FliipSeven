@@ -1,5 +1,18 @@
 // Test helpers: a fake multiplayer server for the room store and its screens.
-import type { Credentials, JoinResult, PublicRoom } from '@/infrastructure/multiplayer/protocol'
+import {
+  createSession,
+  sessionDraw,
+  sessionStay,
+  type Session,
+  type SessionDeps,
+} from '@/application/session/GameSession'
+import type {
+  Credentials,
+  GameUpdate,
+  JoinResult,
+  PublicGame,
+  PublicRoom,
+} from '@/infrastructure/multiplayer/protocol'
 import type {
   Reply,
   RoomConnection,
@@ -27,6 +40,54 @@ export function roomWith(
 
 export function seatOf(memberId: string): Credentials {
   return { roomId: 'room-1', memberId, token: `token-of-${memberId}` }
+}
+
+const SESSION_DEPS: SessionDeps = {
+  random: { nextInt: () => 0 },
+  now: () => '2026-12-19T20:00:00.000Z',
+}
+
+/** Léa and Tom's game, dealt by Léa and waiting for Tom (seat 1) to play. */
+export function dealtSession(): Session {
+  let session = createSession(SESSION_DEPS, ['Léa', 'Tom'])
+  while (session.game.dealQueue !== null) session = sessionDraw(SESSION_DEPS, session)
+  return session
+}
+
+/** The next card is drawn for whoever must receive it. */
+export function drawn(session: Session): Session {
+  return sessionDraw(SESSION_DEPS, session)
+}
+
+/** The player whose turn it is stays. */
+export function stayed(session: Session): Session {
+  return sessionStay(SESSION_DEPS, session)
+}
+
+/** What the server shows of a session: no deck, Léa at seat 0, Tom at seat 1. */
+export function publicGame(session: Session, overrides: Partial<PublicGame> = {}): PublicGame {
+  const { deck, discard, ...table } = session.game
+  return {
+    table,
+    deckSize: deck.length,
+    discardSize: discard.length,
+    lastEvent: session.lastEvent,
+    lastDrawnCardId: session.lastDrawnCardId,
+    lastRoundScores: session.lastRoundScores,
+    lastRoundEnd: session.lastRoundEnd,
+    seats: [LEA.id, TOM.id],
+    ready: [],
+    ...overrides,
+  }
+}
+
+/** The push that brings a phone from `from` journal entries up to this session. */
+export function updateTo(
+  session: Session,
+  from: number,
+  overrides: Partial<PublicGame> = {},
+): GameUpdate {
+  return { game: publicGame(session, overrides), from, entries: session.history.slice(from) }
 }
 
 export interface Sent {

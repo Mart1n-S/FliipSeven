@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { isSecondChanceCard } from '@/domain/entities/Card'
+import type { PendingActionContext, VisibleGame } from '@/domain/entities/GameState'
 import { getValidActionTargets } from '@/domain/rules/actions/targets'
 import { calculateRoundScore } from '@/domain/rules/score'
 import { useGameStore } from '@/presentation/stores/gameStore'
@@ -30,6 +31,33 @@ export interface TargetChoice {
 const AUTO_RESOLVE_DELAY_MS = 900
 
 /**
+ * The players who may receive the pending special card, with what the
+ * player choosing needs to see of each (the modal hides the table).
+ */
+export function targetChoices(
+  game: Pick<VisibleGame, 'players' | 'round'>,
+  pending: PendingActionContext | null,
+): TargetChoice[] {
+  const round = game.round
+  if (round === null || pending === null) return []
+  return getValidActionTargets(pending.card, round.playerStates, pending.originIndex)
+    .map((index) => {
+      const player = game.players[index]
+      const state = round.playerStates[index]
+      if (player === undefined || state === undefined) return null
+      return {
+        index,
+        pseudo: player.pseudo,
+        roundScore: calculateRoundScore(state).total,
+        total: player.totalScore,
+        hand: snapshotHand(state),
+        isOrigin: index === pending.originIndex,
+      }
+    })
+    .filter((c): c is TargetChoice => c !== null)
+}
+
+/**
  * Glue between the store's `pendingAction` state and the UI:
  *  - exposes the list of valid targets (with pseudos) for the modal,
  *  - auto-resolves trivial cases (0 or 1 valid target) so the user
@@ -52,28 +80,9 @@ const AUTO_RESOLVE_DELAY_MS = 900
 export function useActionResolution(hold: Readonly<Ref<boolean>> = ref(false)) {
   const store = useGameStore()
 
-  const choices = computed<readonly TargetChoice[]>(() => {
-    const game = store.game
-    const pending = store.pendingAction
-    if (game === null || game.round === null || pending === null) return []
-
-    const round = game.round
-    return getValidActionTargets(pending.card, round.playerStates, pending.originIndex)
-      .map((index) => {
-        const player = game.players[index]
-        const state = round.playerStates[index]
-        if (player === undefined || state === undefined) return null
-        return {
-          index,
-          pseudo: player.pseudo,
-          roundScore: calculateRoundScore(state).total,
-          total: player.totalScore,
-          hand: snapshotHand(state),
-          isOrigin: index === pending.originIndex,
-        }
-      })
-      .filter((c): c is TargetChoice => c !== null)
-  })
+  const choices = computed<readonly TargetChoice[]>(() =>
+    store.game === null ? [] : targetChoices(store.game, store.pendingAction),
+  )
 
   const requiresUserChoice = computed(() => choices.value.length >= 2)
 

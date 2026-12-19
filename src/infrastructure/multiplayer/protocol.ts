@@ -1,6 +1,6 @@
 import type { GameEvent, RoundEndSummary } from '@/application/session/GameSession'
 import type { HistoryEntry } from '@/application/session/journal'
-import type { GameState } from '@/domain/entities/GameState'
+import type { VisibleGame } from '@/domain/entities/GameState'
 import type { CardId } from '@/domain/value-objects/CardId'
 
 /**
@@ -125,15 +125,12 @@ export interface KickRequest {
   readonly changeCode: boolean
 }
 
-/** The game as it lies on the table: everything but the cards of the deck and the discard pile. */
-export type TableState = Omit<GameState, 'deck' | 'discard'>
-
 /**
  * A game as every phone sees it. The order of the deck never leaves the
  * server: only how many cards are left.
  */
 export interface PublicGame {
-  readonly table: TableState
+  readonly table: VisibleGame
   readonly deckSize: number
   readonly discardSize: number
   readonly lastEvent: GameEvent | null

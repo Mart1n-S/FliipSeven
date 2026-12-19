@@ -5,6 +5,7 @@ import {
   type ClientToServerEvents,
   type ClosedReason,
   type ErrorCode,
+  type GameUpdate,
   type PublicRoom,
   type ServerToClientEvents,
 } from './protocol'
@@ -24,6 +25,8 @@ export type ResultOf<E extends RoomRequest> = AckOf<E> extends Ack<infer T> ? T 
 /** What the server pushes, and the connection going up or down. */
 export interface RoomConnectionListeners {
   state(room: PublicRoom): void
+  /** The game moved on: the new table and the journal entries this phone lacks. */
+  game(update: GameUpdate): void
   closed(reason: ClosedReason): void
   draining(): void
   /** `online` again after a drop: the server has forgotten this phone, it must claim its seat. */
@@ -63,6 +66,7 @@ export function connectToRoomServer(
     options.url === undefined ? io(socketOptions) : io(options.url, socketOptions)
 
   socket.on('room:state', (room) => listeners.state(room))
+  socket.on('game:state', (update) => listeners.game(update))
   socket.on('room:closed', (reason) => listeners.closed(reason))
   socket.on('server:draining', () => listeners.draining())
   socket.on('connect', () => listeners.status('online'))

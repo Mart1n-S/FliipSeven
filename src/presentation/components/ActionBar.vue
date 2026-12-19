@@ -15,8 +15,13 @@ withDefaults(
      * is offered.
      */
     canStay?: boolean
+    /**
+     * Online: `true` on the phone of the player whose turn it is ("À toi !"),
+     * `false` on the others (no buttons). `null`: one phone for everyone.
+     */
+    yourTurn?: boolean | null
   }>(),
-  { currentSeat: null, disabled: false, canStay: true },
+  { currentSeat: null, disabled: false, canStay: true, yourTurn: null },
 )
 
 const emit = defineEmits<{
@@ -35,14 +40,23 @@ const emit = defineEmits<{
       <!-- Whose turn it is: keeps the eye on the right seat even when the
            player list is scrolled. -->
       <p
-        class="mb-2.5 flex items-center justify-center gap-2 text-sm text-text-secondary md:mb-3 md:text-base"
+        v-if="yourTurn === true"
+        class="mb-2.5 text-center font-display text-xl font-black text-status-active-text md:mb-3 md:text-2xl"
+        data-testid="your-turn"
+      >
+        À toi !
+      </p>
+      <p
+        v-else
+        class="flex items-center justify-center gap-2 text-sm text-text-secondary md:text-base"
+        :class="yourTurn === false ? '' : 'mb-2.5 md:mb-3'"
       >
         <Avatar :pseudo="currentPseudo" :seat="currentSeat" size="xs" />
         Au tour de
         <span class="font-semibold text-text-primary">{{ currentPseudo }}</span>
       </p>
 
-      <div class="flex gap-2 md:gap-4">
+      <div v-if="yourTurn !== false" class="flex gap-2 md:gap-4">
         <button
           v-if="canStay"
           type="button"

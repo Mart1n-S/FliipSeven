@@ -1,4 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue'
+import type { VisibleGame } from '@/domain/entities/GameState'
 import {
   isFlipThreeCard,
   isSecondChanceCard,
@@ -162,32 +163,43 @@ export interface EventSplashControls {
   readonly dismiss: () => void
 }
 
+/** The game whose journal is watched: the solo game, or an online one. */
+export interface SplashSource {
+  readonly game: () => Pick<VisibleGame, 'players' | 'round'> | null
+  readonly history: () => readonly HistoryEntry[]
+}
+
+/** The solo game of this phone. */
+function soloSource(): SplashSource {
+  const store = useGameStore()
+  return { game: () => store.game, history: () => store.history }
+}
+
 /**
  * Watch the game journal and expose the animation to play. Only entries
  * appended while the view is mounted trigger one: reloading the page does
  * not replay the last moment.
  */
-export function useEventSplash(): EventSplashControls {
-  const store = useGameStore()
+export function useEventSplash(source: SplashSource = soloSource()): EventSplashControls {
   const splash = ref<Splash | null>(null)
-  let seen = store.history.length
+  let seen = source.history().length
 
   const isOutOfRound: OutOfRound = (pseudo) => {
-    const game = store.game
+    const game = source.game()
     const index = game?.players.findIndex((p) => p.pseudo === pseudo) ?? -1
     const status = game?.round?.playerStates[index]?.status
     return status !== undefined && status !== 'active'
   }
 
   watch(
-    () => store.history.length,
+    () => source.history().length,
     (length) => {
       // The journal shrinks only when a new game starts: nothing to play.
       if (length < seen) {
         seen = length
         return
       }
-      const fresh = store.history.slice(seen)
+      const fresh = source.history().slice(seen)
       seen = length
       const next = splashFromEntries(fresh, isOutOfRound)
       if (next !== null) splash.value = next

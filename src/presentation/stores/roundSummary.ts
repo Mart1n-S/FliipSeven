@@ -1,4 +1,4 @@
-import type { GameState } from '@/domain/entities/GameState'
+import type { VisibleGame } from '@/domain/entities/GameState'
 import type { Player } from '@/domain/entities/Player'
 import type { PlayerRoundState } from '@/domain/entities/PlayerRoundState'
 import type { GameEvent, RoundEndSummary } from '@/presentation/stores/gameStore'
@@ -64,7 +64,7 @@ export interface RoundEndSeat {
  * the round (a row adds the round on top of it) and that round's dealer
  * (the deal only passes on when the game goes on).
  */
-export function roundEndTable(game: GameState, summary: RoundEndSummary): RoundEndSeat[] {
+export function roundEndTable(game: VisibleGame, summary: RoundEndSummary): RoundEndSeat[] {
   const count = game.players.length
   const dealer =
     game.phase === 'finished' ? game.dealerIndex : (game.dealerIndex - 1 + count) % count

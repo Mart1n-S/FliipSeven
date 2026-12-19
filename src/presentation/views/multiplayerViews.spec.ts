@@ -214,12 +214,12 @@ describe('LobbyView', () => {
     fresh.wrapper.unmount()
   })
 
-  it('shows a placeholder once the game has started', async () => {
+  it('prepares the table once the game has started', async () => {
     const { wrapper } = await hostWithTom()
     server.push.state(roomWith([LEA, TOM], { phase: 'playing' }))
     await flushPromises()
 
-    expect(wrapper.find('[data-testid="game-placeholder"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="game-loading"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="kick"]').exists()).toBe(false)
     wrapper.unmount()
   })

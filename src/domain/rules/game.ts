@@ -72,7 +72,7 @@ export function createGame(pseudos: readonly string[], deck: readonly Card[]): G
   }
 }
 
-export function isGameOver(game: GameState): boolean {
+export function isGameOver(game: Pick<GameState, 'phase'>): boolean {
   return game.phase === 'finished'
 }
 
@@ -97,7 +97,7 @@ export function hasSingleWinner(players: readonly Player[]): boolean {
  * reached {@link WIN_THRESHOLD}: the leaders are tied, so the current /
  * next round is a tie-break round ("manche de départage").
  */
-export function isTieBreakRound(game: GameState): boolean {
+export function isTieBreakRound(game: Pick<GameState, 'phase' | 'players'>): boolean {
   if (game.phase === 'finished' || game.phase === 'setup') return false
   return game.players.some((p) => p.totalScore >= WIN_THRESHOLD)
 }
@@ -110,7 +110,7 @@ export function getLeaders(players: readonly Player[]): readonly Player[] {
 }
 
 /** Players sorted by total score descending. Ties keep insertion order (stable sort). */
-export function getStandings(game: GameState): readonly Player[] {
+export function getStandings(game: Pick<GameState, 'players'>): readonly Player[] {
   return [...game.players].sort((a, b) => b.totalScore - a.totalScore)
 }
 
@@ -119,7 +119,7 @@ export function getStandings(game: GameState): readonly Player[] {
  * Thanks to the tie-break rule (see {@link hasSingleWinner}) a finished
  * game always has exactly one player holding the top score.
  */
-export function getWinner(game: GameState): Player | null {
+export function getWinner(game: Pick<GameState, 'phase' | 'players'>): Player | null {
   if (!isGameOver(game)) return null
   return getStandings(game)[0] ?? null
 }
