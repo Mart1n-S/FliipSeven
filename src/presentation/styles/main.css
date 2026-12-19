@@ -36,11 +36,11 @@
 
   /* Game signals (single value, both themes). Each one names a moment of
    * the game: turn (mint), voluntary stop (neutral), elimination (red),
-   * Stop card (orange), Flip 7 and bonus (gold). */
+   * Stop card (the blue of the card), Flip 7 and bonus (gold). */
   --color-status-active: #1fd1a0;
   --color-status-stayed: #8c88ad;
   --color-status-busted: #f0444a;
-  --color-status-frozen: #ff8b2b;
+  --color-status-frozen: #5aa9d6;
   --color-status-flip7: #ffc83d;
 
   /* Darker variants used when those colors appear as TEXT on a light
@@ -48,7 +48,7 @@
    * They are remapped to bright values in the dark theme below. */
   --color-status-active-text: #067256;
   --color-status-busted-text: #b3242a;
-  --color-status-frozen-text: #a34e0a;
+  --color-status-frozen-text: #1d5d8c;
   --color-status-flip7-text: #8a5f00;
 
   /* Non-status accents: Seconde Chance (rose), Trois à la suite (violet),
@@ -61,6 +61,9 @@
   --color-accent-three-text: #5537d0;
   --color-accent-success-text: #067256;
   --color-accent-info-text: #1f56c4;
+
+  /* Third step of the podium. */
+  --color-podium-bronze: #ff8b2b;
 }
 
 /* ---------- DARK THEME ---------- */
@@ -79,7 +82,7 @@
   /* Bright variants are readable as text on the dark ground. */
   --color-status-active-text: #5be3bd;
   --color-status-busted-text: #ff7b80;
-  --color-status-frozen-text: #ffaa66;
+  --color-status-frozen-text: #8fcbf0;
   --color-status-flip7-text: #ffd36b;
   --color-accent-second-text: #ff8fbf;
   --color-accent-three-text: #a994ff;
@@ -542,6 +545,39 @@ body {
 .target-pulse {
   box-shadow: 0 0 0 2px var(--color-accent-info);
   animation: target-pulse 1.6s ease-in-out infinite;
+}
+
+/*
+ * Out of the round, drawn like the cards themselves: the cream ribbon with
+ * a yellow edge of the card titles, the light blue of the Stop card, and a
+ * red tint for a doublon. The ribbon keeps its card colors in both themes.
+ */
+.ribbon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: #f6eed8;
+  border-block: 2px solid #e9b62c;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%, 7px 50%);
+}
+.ribbon-stop {
+  color: #2d3f86;
+}
+.ribbon-doublon {
+  color: #c8282e;
+}
+.row-stop {
+  background-image: linear-gradient(135deg, rgb(127 195 232 / 0.34), rgb(127 195 232 / 0.14));
+}
+.row-doublon {
+  background-image: linear-gradient(rgb(240 68 74 / 0.07), rgb(240 68 74 / 0.07));
 }
 
 /* Respect users who ask for less motion: keep things instant. */

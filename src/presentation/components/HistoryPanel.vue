@@ -33,7 +33,7 @@ function describe(entry: HistoryEntry): string {
     case 'flip7':
       return `${entry.playerPseudo} fait Flip 7 ! (+${entry.roundScore} pts)`
     case 'frozen':
-      return `${entry.playerPseudo} est arrêté par une carte Stop (garde ses points)`
+      return `Carte Stop pour ${entry.playerPseudo} (garde ses points)`
     case 'sc-save':
       return `Seconde Chance : ${entry.playerPseudo} évite le doublon de ${entry.duplicateValue}`
     case 'stay':

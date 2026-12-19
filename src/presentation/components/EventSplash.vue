@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { ActionCard } from '@/domain/entities/Card'
+import { createCardId } from '@/domain/value-objects/CardId'
 import CardView from '@/presentation/components/CardView.vue'
+import PadlockIcon from '@/presentation/components/PadlockIcon.vue'
 import { SPLASH_DURATION_MS, type Splash } from '@/presentation/composables/useEventSplash'
 
 const props = withDefaults(
@@ -50,8 +53,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
 const isTouch = useMediaQuery('(pointer: coarse)')
 
-/** Regular octagon of the Stop sign. */
-const OCTAGON = 'polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%)'
+/** The Stop card itself, shown as it is drawn. */
+const STOP_CARD: ActionCard = { id: createCardId('splash-stop'), kind: 'action', action: 'freeze' }
 
 /** Jagged tear line shared by the two halves of the torn card. */
 const TEAR_LEFT =
@@ -123,10 +126,10 @@ const gained = computed(() => {
 /** "garde ses 12 points" / "garde son point" / nothing to keep yet. */
 const stopDetail = computed(() => {
   if (props.splash.kind !== 'stop') return ''
-  const { points } = props.splash
-  if (points === 0) return 'Sort de la manche, sans point pour cette fois.'
-  if (points === 1) return 'Sort de la manche et garde son point.'
-  return `Sort de la manche et garde ses ${points} points.`
+  const { pseudo, points } = props.splash
+  if (points === 0) return `${pseudo} sort de la manche, sans point pour cette fois.`
+  if (points === 1) return `${pseudo} sort de la manche et garde son point.`
+  return `${pseudo} sort de la manche et garde ses ${points} points.`
 })
 </script>
 
@@ -139,7 +142,7 @@ const stopDetail = computed(() => {
     data-testid="event-splash"
     :data-kind="splash.kind"
   >
-    <!-- Carte Stop: the sign slams down on the target. -->
+    <!-- Carte Stop: the card slams down on the target and its padlock snaps shut. -->
     <template v-if="splash.kind === 'stop'">
       <div
         class="absolute top-1/2 left-1/2 size-[620px] -translate-x-1/2 -translate-y-1/2"
@@ -150,7 +153,7 @@ const stopDetail = computed(() => {
           class="size-full rounded-full"
           style="
             background: repeating-conic-gradient(
-              rgb(240 68 74 / 0.22) 0deg 9deg,
+              rgb(127 195 232 / 0.24) 0deg 9deg,
               transparent 9deg 18deg
             );
             animation: fx-spin 9s linear infinite;
@@ -158,29 +161,37 @@ const stopDetail = computed(() => {
         />
       </div>
       <div
-        class="relative"
+        class="relative h-[220px] w-[240px]"
         style="animation: fx-shake 0.35s ease-out 0.42s both"
         aria-hidden="true"
       >
         <div
-          class="flex size-[212px] items-center justify-center bg-white"
+          class="absolute top-[42px] left-[72px] scale-[1.45]"
           :style="{
-            clipPath: OCTAGON,
             transform: 'rotate(-6deg)',
             animation: 'fx-slam 0.5s cubic-bezier(.2,.8,.3,1) 0.1s both',
           }"
         >
-          <div
-            class="flex size-[196px] items-center justify-center bg-[#e5383b] font-display text-[78px] font-black tracking-wide text-white"
-            :style="{ clipPath: OCTAGON }"
-          >
-            STOP
-          </div>
+          <CardView :card="STOP_CARD" size="lg" />
         </div>
+        <span
+          class="absolute right-1 bottom-1 size-[84px] rounded-full border-[3px] border-[#7fc3e8] opacity-0"
+          style="animation: fx-ring 0.9s ease-out 0.7s both"
+        />
+        <span
+          class="absolute right-1 bottom-1 size-[84px] rounded-full border-[3px] border-[#7fc3e8] opacity-0"
+          style="animation: fx-ring 0.9s ease-out 1s both"
+        />
+        <span
+          class="absolute right-0 bottom-0 flex size-[92px] items-center justify-center rounded-full bg-[#f6eed8] ring-4 ring-[#e9b62c]"
+          style="animation: fx-pop 0.45s cubic-bezier(0.2, 0.8, 0.3, 1.2) 0.6s both"
+        >
+          <PadlockIcon class="h-[50px] w-[44px]" />
+        </span>
       </div>
-      <div class="relative mt-7" style="animation: fx-rise 0.35s ease-out 0.6s both">
-        <p class="text-[26px] font-bold text-[#f3f1ff]">{{ splash.pseudo }} est arrêté</p>
-        <p class="mt-1.5 text-[15px] text-[#b9b5d6]">{{ stopDetail }}</p>
+      <div class="relative mt-6" style="animation: fx-rise 0.35s ease-out 0.7s both">
+        <p class="font-display text-[44px] leading-none font-black text-[#8fcbf0]">Carte Stop</p>
+        <p class="mt-3 text-[15px] text-[#b9b5d6]">{{ stopDetail }}</p>
       </div>
     </template>
 

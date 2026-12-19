@@ -85,7 +85,7 @@ const reasonText = computed<string | null>(() => {
     case 'bust':
       return `${reason.pseudo} a tiré un deuxième ${reason.duplicateValue} et sort de la manche. Plus personne en jeu : la manche s'arrête.`
     case 'frozen':
-      return `${reason.pseudo} a été arrêté par une carte Stop et garde ses points. Plus personne en jeu : la manche s'arrête.`
+      return `${reason.pseudo} a reçu une carte Stop et garde ses points. Plus personne en jeu : la manche s'arrête.`
     case 'deck-empty':
       return "Plus aucune carte à piocher (toutes sont en jeu) : chaque joueur garde ses points et la manche s'arrête."
     case 'all-stopped':

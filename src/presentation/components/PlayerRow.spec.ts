@@ -82,3 +82,57 @@ describe('PlayerRow', () => {
     wrapper.unmount()
   })
 })
+
+describe('PlayerRow, out of the round', () => {
+  function card(id: string, value: NumberValue): NumberCard {
+    return { id: createCardId(id), kind: 'number', value }
+  }
+
+  function mountOut(status: PlayerStatus, numberCards: readonly NumberCard[]) {
+    const id = createPlayerId('p1')
+    return mount(PlayerRow, {
+      props: {
+        player: { id, pseudo: 'martin', totalScore: 20 },
+        seat: 0,
+        state: { ...createPlayerRoundState(id), numberCards, status },
+        isActive: false,
+        isDealer: false,
+      },
+    })
+  }
+
+  it('on a doublon, rings the two identical cards, tears the second one and fades the rest', () => {
+    const wrapper = mountOut('busted', [card('a', 5), card('b', 9), card('c', 2), card('d', 9)])
+
+    expect(wrapper.get('article').classes()).toContain('row-doublon')
+    expect(wrapper.get('article').classes()).not.toContain('opacity-60')
+    expect(wrapper.get('[data-testid="ribbon-doublon"]').text()).toBe('Doublon')
+    const slots = wrapper.findAll('[data-testid="number-slot"]')
+    expect(slots.map((s) => s.attributes('data-duplicate') === 'true')).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ])
+    expect(slots.map((s) => s.classes('opacity-45'))).toEqual([true, false, true, false])
+    // Only the card that came second is torn.
+    expect(slots[3]!.find('[data-testid="torn-card"]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="torn-card"]')).toHaveLength(1)
+  })
+
+  it('after a Stop card, takes the blue of the card under its ribbon', () => {
+    const wrapper = mountOut('frozen', [card('a', 5), card('b', 9)])
+
+    expect(wrapper.get('article').classes()).toContain('row-stop')
+    expect(wrapper.find('[data-testid="ribbon-stop"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="torn-card"]').exists()).toBe(false)
+  })
+
+  it('keeps a voluntary stop plain, worded apart from the Stop card', () => {
+    const wrapper = mountOut('stayed', [card('a', 5), card('b', 9)])
+
+    expect(wrapper.get('article').classes()).not.toContain('row-stop')
+    expect(wrapper.text()).toContain('Points gardés')
+    expect(wrapper.find('.ribbon').exists()).toBe(false)
+  })
+})

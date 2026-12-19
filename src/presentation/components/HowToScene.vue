@@ -143,7 +143,7 @@ function faceClass(face: Face): string {
     case 'sc':
       return 'bg-accent-second text-white'
     case 'stop':
-      return 'bg-[#e5383b] text-white'
+      return 'bg-status-frozen text-text-inverse'
     case 'three':
       return 'bg-accent-three text-white'
     default:

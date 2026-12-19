@@ -59,7 +59,7 @@ function rankLabel(rank: number): string {
 const STEPS = [
   { height: 'h-28 lg:h-36', tone: 'bg-status-flip7', delay: 1.05 },
   { height: 'h-20 lg:h-26', tone: 'bg-status-stayed', delay: 0.6 },
-  { height: 'h-14 lg:h-18', tone: 'bg-status-frozen', delay: 0.25 },
+  { height: 'h-14 lg:h-18', tone: 'bg-podium-bronze', delay: 0.25 },
 ] as const
 
 /** Podium shown left to right as 2nd, 1st, 3rd (fewer steps with 2 players). */

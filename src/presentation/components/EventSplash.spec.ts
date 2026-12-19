@@ -77,6 +77,17 @@ describe('EventSplash', () => {
     expect(wrapper.text()).toMatch(/1.*2.*3/s)
   })
 
+  it('shows the Stop card itself, as it is drawn, with its padlock', () => {
+    const wrapper = mount(EventSplash, {
+      props: { splash: { kind: 'stop', pseudo: 'Mo', points: 12 } },
+    })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('Carte Stop')
+    expect(wrapper.text()).toContain('Carte Stop')
+    expect(wrapper.text()).toContain('Mo sort de la manche et garde ses 12 points.')
+    expect(wrapper.text()).not.toMatch(/arrêté|STOP/)
+  })
+
   it('says how many points a player stopped with nothing keeps', () => {
     const wrapper = mount(EventSplash, {
       props: { splash: { kind: 'stop', pseudo: 'Mo', points: 0 } },

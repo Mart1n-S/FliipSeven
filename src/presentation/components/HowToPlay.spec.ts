@@ -85,7 +85,7 @@ describe('HowToScene', () => {
 
     await vi.advanceTimersByTimeAsync(10_000)
     expect(cards(wrapper)).toEqual(['5', '9', '2'])
-    expect(outcome(wrapper).text()).toBe('Stop : 16 points gardés')
+    expect(outcome(wrapper).text()).toBe('Points gardés : 16')
     expect(button(wrapper).text()).toBe('Lire')
     wrapper.unmount()
   })
@@ -105,7 +105,7 @@ describe('HowToScene', () => {
     await vi.advanceTimersByTimeAsync(DRAW_SCENE_MS - 1000)
     expect(cards(wrapper)).toEqual(['5', '9', '2'])
     expect(score(wrapper)).toBe('16')
-    expect(outcome(wrapper).text()).toBe('Stop : 16 points gardés')
+    expect(outcome(wrapper).text()).toBe('Points gardés : 16')
 
     // Played once, then it waits: no loop.
     await vi.advanceTimersByTimeAsync(10_000)

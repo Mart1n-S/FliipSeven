@@ -9,7 +9,7 @@ describe('EventBanner', () => {
       props: { event: { kind: 'frozen', playerIndex: 1, playerPseudo: 'Bob' } },
     })
 
-    expect(wrapper.text()).toContain('Bob est arrêté')
+    expect(wrapper.text()).toContain('Carte Stop pour Bob')
     expect(wrapper.text()).toContain('garde ses points')
     expect(wrapper.text()).not.toMatch(/perdu/i)
   })

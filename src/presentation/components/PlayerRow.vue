@@ -47,6 +47,43 @@ const roundScore = computed(() => (props.state ? calculateRoundScore(props.state
 const provisionalTotal = computed(() => props.player.totalScore + roundScore.value)
 
 const isBusted = computed(() => props.state?.status === 'busted')
+const isFrozen = computed(() => props.state?.status === 'frozen')
+
+/** On a doublon: the two cards of the same number. */
+const duplicateIds = computed<ReadonlySet<CardId>>(() => {
+  const state = props.state
+  if (state === null || state.status !== 'busted') return new Set()
+  const count = new Map<number, number>()
+  for (const card of state.numberCards) count.set(card.value, (count.get(card.value) ?? 0) + 1)
+  return new Set(state.numberCards.filter((c) => (count.get(c.value) ?? 0) > 1).map((c) => c.id))
+})
+
+/** The second copy, the card that eliminated the player: it is drawn torn. */
+const bustCardId = computed<CardId | null>(() => {
+  const duplicates = (props.state?.numberCards ?? []).filter((c) => duplicateIds.value.has(c.id))
+  return duplicates.at(-1)?.id ?? null
+})
+
+/** The two halves of the torn card, along the same jagged line. */
+const TEAR_LEFT = {
+  clipPath: 'polygon(0 0, 52% 0, 46% 17%, 56% 33%, 45% 50%, 55% 67%, 46% 84%, 52% 100%, 0 100%)',
+  transform: 'translateX(-2px) rotate(-5deg)',
+}
+const TEAR_RIGHT = {
+  clipPath:
+    'polygon(52% 0, 100% 0, 100% 100%, 52% 100%, 46% 84%, 55% 67%, 45% 50%, 56% 33%, 46% 17%)',
+  transform: 'translateX(3px) rotate(6deg)',
+}
+
+/**
+ * Cards of a player out of the round: on a doublon the two identical cards
+ * stand out in red and the rest fades; after a Stop card they dim a little.
+ */
+function cardClass(id: CardId): string {
+  if (isBusted.value) return duplicateIds.value.has(id) ? 'ring-2 ring-status-busted' : 'opacity-45'
+  if (isFrozen.value) return 'opacity-80'
+  return ''
+}
 
 /** Tinted only for the seat to watch and the Flip 7; an eliminated player fades. */
 const scoreColor = computed(() => {
@@ -58,14 +95,15 @@ const scoreColor = computed(() => {
 
 /**
  * Container styling: a mint ring on the seat whose turn it is, a gold ring
- * on a Flip 7, and an eliminated player fades back.
+ * on a Flip 7, the light blue of the Stop card, a red tint on a doublon.
  */
 const containerClass = computed(() => {
   if (props.targetable) return 'target-pulse'
   if (props.forcedRemaining) return 'ring-2 ring-accent-three shadow-lg shadow-accent-three/20'
   if (props.isActive) return 'ring-2 ring-status-active shadow-lg shadow-status-active/15'
   if (props.state?.status === 'flip7') return 'ring-2 ring-status-flip7'
-  if (isBusted.value) return 'ring-1 ring-surface-border opacity-60'
+  if (isFrozen.value) return 'row-stop ring-1 ring-status-frozen/60'
+  if (isBusted.value) return 'row-doublon ring-1 ring-status-busted/35'
   return 'ring-1 ring-surface-border'
 })
 
@@ -190,16 +228,28 @@ const isEmpty = computed(
       v-if="state && !isEmpty"
       class="mt-2 flex flex-wrap items-center gap-1 pl-[46px] lg:mt-2.5 lg:gap-1.5 lg:pl-[52px]"
     >
-      <CardView
+      <span
         v-for="card in state.numberCards"
         :key="card.id"
-        :card="card"
-        size="sm"
-        :highlight="card.id === highlightedCardId"
-      />
+        class="relative inline-flex rounded-md lg:rounded-lg"
+        :class="cardClass(card.id)"
+        :data-duplicate="duplicateIds.has(card.id) || undefined"
+        data-testid="number-slot"
+      >
+        <template v-if="card.id === bustCardId">
+          <span :style="TEAR_LEFT" data-testid="torn-card"
+            ><CardView :card="card" size="sm"
+          /></span>
+          <span class="absolute inset-0" :style="TEAR_RIGHT" aria-hidden="true">
+            <CardView :card="card" size="sm" />
+          </span>
+        </template>
+        <CardView v-else :card="card" size="sm" :highlight="card.id === highlightedCardId" />
+      </span>
       <CardView
         v-for="card in state.modifiers"
         :key="card.id"
+        :class="cardClass(card.id)"
         :card="card"
         size="sm"
         :highlight="card.id === highlightedCardId"
