@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join, relative, sep } from 'node:path'
@@ -30,6 +30,8 @@ interface SiteFile {
   readonly body: Buffer
   readonly etag: string
   readonly headers: Readonly<Record<string, string>>
+  /** An HTML page: its security policy is written for each response. */
+  readonly html: boolean
 }
 
 /** Served types. A file of any other kind in the build is left out. */
@@ -79,8 +81,9 @@ export function loadSite(dir: string, options: SiteOptions): Site {
         ...COMMON_HEADERS,
         'content-type': type,
         'cache-control': path.startsWith('/assets/') ? IMMUTABLE : REVALIDATE,
-        ...(html ? { 'content-security-policy': csp, 'x-frame-options': 'DENY' } : {}),
+        ...(html ? { 'x-frame-options': 'DENY' } : {}),
       },
+      html,
     })
   }
 
@@ -89,6 +92,19 @@ export function loadSite(dir: string, options: SiteOptions): Site {
     serve(req, res, path) {
       const file = files.get(path === '/' ? '/index.html' : decoded(path))
       if (file === undefined) return false
+      if (file.html) {
+        // A new nonce each time (see contentSecurityPolicy), so no tag and
+        // never "not modified": a page kept by the browser, with the script
+        // Cloudflare put in it, would get the policy of another response.
+        // It is a couple of kilobytes.
+        res.writeHead(200, {
+          ...file.headers,
+          'content-security-policy': csp(randomBytes(16).toString('base64')),
+          'content-length': String(file.body.length),
+        })
+        res.end(req.method === 'HEAD' ? undefined : file.body)
+        return true
+      }
       const headers = { ...file.headers, etag: file.etag }
       if (matches(req.headers['if-none-match'], file.etag)) {
         res.writeHead(304, headers)
@@ -103,13 +119,24 @@ export function loadSite(dir: string, options: SiteOptions): Site {
 }
 
 /**
- * Only our own files run, and the page may only talk to the game server.
+ * Only our own files run, and the page may only talk to the game server
+ * (its WebSocket address is listed: browsers have not always counted
+ * `wss:` as 'self').
+ *
  * The inline script of index.html (the theme, set before the first paint)
- * is allowed by its hash. Styles allow inline attributes: Vue writes some
- * into the elements it inserts as HTML. Fonts and images also come as
- * `data:` addresses: Vite puts the smallest ones inside the CSS.
+ * is allowed by its hash. The nonce is for Cloudflare, in front of the
+ * server: it inserts an inline script of its own into HTML pages (bot
+ * detection), and puts on it the nonce it reads in this header. The page
+ * never uses it. Styles allow inline attributes: Vue writes some into the
+ * elements it inserts as HTML. Fonts and images also come as `data:`
+ * addresses: Vite puts the smallest ones inside the CSS.
+ *
+ * Returns the policy for a given nonce.
  */
-function contentSecurityPolicy(dir: string, publicOrigin: string | null): string {
+function contentSecurityPolicy(
+  dir: string,
+  publicOrigin: string | null,
+): (nonce: string) => string {
   let index: string
   try {
     index = readFileSync(join(dir, 'index.html'), 'utf8')
@@ -126,20 +153,21 @@ function contentSecurityPolicy(dir: string, publicOrigin: string | null): string
         .digest('base64')}'`,
   )
   const socket = publicOrigin === null ? '' : ` ${publicOrigin.replace(/^http/, 'ws')}`
-  return [
-    "default-src 'self'",
-    `script-src 'self'${hashes.map((h) => ` ${h}`).join('')}`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "font-src 'self' data:",
-    `connect-src 'self'${socket}`,
-    "manifest-src 'self'",
-    "worker-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join('; ')
+  return (nonce) =>
+    [
+      "default-src 'self'",
+      `script-src 'self'${hashes.map((h) => ` ${h}`).join('')} 'nonce-${nonce}'`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:",
+      "font-src 'self' data:",
+      `connect-src 'self'${socket}`,
+      "manifest-src 'self'",
+      "worker-src 'self'",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ].join('; ')
 }
 
 function walk(dir: string): string[] {

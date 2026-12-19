@@ -78,7 +78,9 @@ describe('loadSite', () => {
     expect(page.headers['x-frame-options']).toBe('DENY')
     const csp = String(page.headers['content-security-policy'])
     const hash = createHash('sha256').update(THEME).digest('base64')
-    expect(csp).toContain(`script-src 'self' 'sha256-${hash}';`)
+    const nonce = /'nonce-([^']*)'/.exec(csp)?.[1] ?? ''
+    expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/)
+    expect(csp).toContain(`script-src 'self' 'sha256-${hash}' 'nonce-${nonce}';`)
     expect(csp).toContain("connect-src 'self' wss://flip7.example.org;")
     expect(csp).toContain("frame-ancestors 'none'")
     expect(csp).toContain("object-src 'none'")
@@ -133,6 +135,24 @@ describe('loadSite', () => {
     expect(again.body).toBe('')
     expect(weak.status).toBe(304)
     expect(changed.status).toBe(200)
+  })
+
+  it('gives the page a new nonce each time, so it is always sent in full', async () => {
+    await serve(loadSite(dir, { publicOrigin: null }))
+    const nonce = (reply: Reply) =>
+      /'nonce-([^']*)'/.exec(String(reply.headers['content-security-policy']))?.[1]
+
+    const first = await get('/')
+    const second = await get('/index.html', { 'if-none-match': '*' })
+    const head = await get('/', {}, 'HEAD')
+
+    expect(first.headers.etag).toBeUndefined()
+    expect(second.status).toBe(200)
+    expect(second.body).toBe(INDEX)
+    expect(nonce(second)).not.toBe(nonce(first))
+    expect(head.body).toBe('')
+    expect(head.headers['content-length']).toBe(String(Buffer.byteLength(INDEX)))
+    expect(nonce(head)).not.toBe(nonce(first))
   })
 
   it('answers HEAD with the headers only', async () => {
