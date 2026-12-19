@@ -16,7 +16,7 @@ withDefaults(
      */
     canStay?: boolean
     /**
-     * Online: `true` on the phone of the player whose turn it is ("À toi !"),
+     * Online: `true` on the phone of the player whose turn it is ("A toi !"),
      * `false` on the others (no buttons). `null`: one phone for everyone.
      */
     yourTurn?: boolean | null
@@ -44,7 +44,7 @@ const emit = defineEmits<{
         class="mb-2.5 text-center font-display text-xl font-black text-status-active-text md:mb-3 md:text-2xl"
         data-testid="your-turn"
       >
-        À toi !
+        A toi !
       </p>
       <p
         v-else

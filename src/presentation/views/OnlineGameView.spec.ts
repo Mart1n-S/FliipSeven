@@ -141,7 +141,7 @@ describe('OnlineGameView: playing', () => {
     await show(dealt)
 
     await show(drawn(dealt))
-    expect(wrapper.find('[data-testid="your-turn"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="your-turn"]').text()).toBe('A toi !')
     await wrapper.get('[data-testid="draw-button"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="stay-button"]').trigger('click')
