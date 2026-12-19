@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Site } from './site'
 
 export interface HttpOptions {
   /** True once the server is shutting down: it then stops taking new players. */
   readonly isDraining: () => boolean
+  /** The page of the game, when this server serves it (`null`: only the routes below). */
+  readonly site?: Site | null
 }
 
 const HEADERS = {
@@ -23,14 +26,17 @@ const HEADERS = {
  * Both answer with a status code and an empty body: they are reachable
  * from the Internet, so they tell nothing about the server (no version,
  * no room count).
+ *
+ * Any other GET gets a file of the page, when this server serves it.
  */
 export function createHttpHandler(options: HttpOptions) {
   return (req: IncomingMessage, res: ServerResponse): void => {
-    const path = (req.url ?? '/').split('?')[0]
+    const path = (req.url ?? '/').split('?')[0] ?? '/'
     const readable = req.method === 'GET' || req.method === 'HEAD'
 
     if (readable && path === '/healthz') return reply(res, 200)
     if (readable && path === '/readyz') return reply(res, options.isDraining() ? 503 : 200)
+    if (readable && options.site?.serve(req, res, path) === true) return
     reply(res, 404)
   }
 }

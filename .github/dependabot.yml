@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # The multiplayer server's base image (Dockerfile): Node security
+  # releases arrive as pull requests, tag and digest updated together.
+  # Staying on the 24 LTS line: a move to another major is decided by hand.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']

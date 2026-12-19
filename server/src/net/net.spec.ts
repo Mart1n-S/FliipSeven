@@ -32,6 +32,21 @@ describe('clientIp', () => {
     expect(clientIp(request(PROXY), PROXY)).toBe(PROXY)
     expect(clientIp(request(PROXY, { 'cf-connecting-ip': 'evil' }), PROXY)).toBe(PROXY)
   })
+
+  it('counts an IPv6 visitor by their /64: every address of it is theirs', () => {
+    const from = (ip: string) => clientIp(request(PROXY, { 'cf-connecting-ip': ip }), PROXY)
+    expect(from('2001:db8:0:7:a1b2:c3d4:e5f6:1')).toBe('2001:db8:0:7::/64')
+    expect(from('2001:DB8:0:7::abcd')).toBe('2001:db8:0:7::/64')
+    expect(from('2001:0db8:0000:0007:ffff:ffff:ffff:ffff')).toBe('2001:db8:0:7::/64')
+    expect(from('2001:db8:0:8::1')).toBe('2001:db8:0:8::/64')
+    expect(from('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(from('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64')
+    expect(from('::5:6:7:192.0.2.1')).toBe('0:0:0:5::/64')
+    expect(clientIp(request('::1'), null)).toBe('0:0:0:0::/64')
+    expect(clientIp(request('fe80::1%eth0'), null)).toBe('fe80:0:0:0::/64')
+    // An IPv4 seen through an IPv6 socket stays an IPv4.
+    expect(clientIp(request('::ffff:198.51.100.9'), null)).toBe('198.51.100.9')
+  })
 })
 
 describe('rate limits', () => {

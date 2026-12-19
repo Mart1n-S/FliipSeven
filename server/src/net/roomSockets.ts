@@ -56,6 +56,12 @@ export interface Limits {
   readonly windowMs: number
   /** Simultaneous connections per address: a whole table on one Wi-Fi fits. */
   readonly connectionsPerAddress: number
+  /**
+   * Simultaneous connections in all, whatever their address. This is what
+   * bounds the server's memory: a limit per address does not, against
+   * many addresses.
+   */
+  readonly maxConnections: number
   /** Messages per connection: sustained rate, and short burst. */
   readonly messagesPerSecond: number
   readonly messageBurst: number
@@ -67,6 +73,7 @@ export const DEFAULT_LIMITS: Limits = {
   resumesPerWindow: 300,
   windowMs: 10 * 60_000,
   connectionsPerAddress: 40,
+  maxConnections: Number.POSITIVE_INFINITY,
   messagesPerSecond: 5,
   messageBurst: 20,
 }
@@ -124,14 +131,26 @@ export function attachRoomSockets(io: Flip7Io, options: RoomSocketOptions): Room
   /** How much of each game's journal the phones already have. */
   const journalSent = new Map<string, number>()
 
+  /** Connections open right now, all addresses together. */
+  let openConnections = 0
+
   io.use((socket, next) => {
+    // Full: the phone says the server has too many games right now.
+    if (openConnections >= limits.maxConnections) {
+      next(new Error('TOO_MANY_ROOMS'))
+      return
+    }
     const ip = clientIp(socket.request, options.trustProxy)
     if (!connections.tryOpen(ip)) {
       next(new Error('RATE_LIMITED'))
       return
     }
+    openConnections += 1
     socket.data = { ip, roomId: null, memberId: null }
-    socket.on('disconnect', () => connections.close(ip))
+    socket.on('disconnect', () => {
+      openConnections -= 1
+      connections.close(ip)
+    })
     next()
   })
 

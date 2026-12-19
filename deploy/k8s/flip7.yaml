@@ -1,0 +1,153 @@
+# deploy/k8s/flip7.yaml  —  dans le dépôt FliipSeven
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flip7
+  namespace: flip7
+spec:
+  type: NodePort
+  # ⚠️ « Local » et non « Cluster » : la source N'EST PAS masquée, donc le pod
+  # voit 192.168.1.202 (NPM). C'est ce dont dépendent À LA FOIS la
+  # NetworkPolicy ci-dessous et TRUST_PROXY. En « Cluster », le pod verrait
+  # l'adresse du nœud, la NetworkPolicy refuserait le trafic, et les journaux
+  # porteraient de fausses adresses clientes.
+  externalTrafficPolicy: Local
+  selector:
+    app: flip7
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      nodePort: 30005
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flip7
+  namespace: flip7
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0   # le pod neuf est Ready AVANT que l'ancien meure
+  selector:
+    matchLabels:
+      app: flip7
+  template:
+    metadata:
+      labels:
+        app: flip7
+    spec:
+      # 10 minutes pour laisser les parties se terminer.
+      terminationGracePeriodSeconds: 600
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: flip7
+          image: ghcr.io/mart1n-s/fliipseven:sha-0000000
+          # ⚠️ NE JAMAIS mettre « latest » : une étiquette mutable ne change
+          # pas le manifeste, donc ArgoCD ne redéploie rien. C'est la CI qui
+          # réécrit cette ligne à chaque fusion sur main.
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 3000
+          env:
+            - name: PORT
+              value: "3000"
+            - name: PUBLIC_ORIGIN
+              value: https://flip7.martinsimon-dev.fr
+            # Un seul maillon devant l'application : NPM. Pas de nginx
+            # intermédiaire ici, contrairement à Mijote.
+            - name: TRUST_PROXY
+              value: 192.168.1.202
+            - name: LOG_LEVEL
+              value: info
+            # Ces deux plafonds bornent la mémoire : le serveur prend au plus
+            # MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2 connexions (1 800 ici), et
+            # refuse les suivantes (« serveur complet »). Deux par place :
+            # après une coupure, l'ancienne connexion reste ouverte jusqu'à
+            # 45 s pendant que la nouvelle arrive.
+            - name: MAX_ROOMS
+              value: "50"
+            - name: MAX_PLAYERS_PER_ROOM
+              value: "18"
+            # Tas JS borné à 240 Mo (192 + 3 × 16 pour la jeune génération,
+            # que --max-old-space-size seul ne compte pas) : avec ~70 Mo hors
+            # tas, le tout reste sous la limite mémoire, et le ramasse-miettes
+            # nettoie avant d'y arriver au lieu de se faire tuer.
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=192 --max-semi-space-size=16"
+          # ⭐ DEUX sondes DISTINCTES — c'est le cœur de la vidange propre.
+          livenessProbe:          # « le processus vit » — reste 200 pendant la vidange
+            httpGet: { path: /healthz, port: 3000 }
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:         # « envoie-moi du trafic neuf » — bascule sur SIGTERM
+            httpGet: { path: /readyz, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests: { memory: "128Mi", cpu: "50m" }
+            # Mesuré (50 parties de 18 en cours) : 125 Mo en régime établi ;
+            # 145 Mo au pic quand les 900 joueurs reviennent d'un coup,
+            # anciennes connexions encore ouvertes (1 800, le plafond) ;
+            # moins de 15 % d'un cœur. Une limite mémoire ne ralentit pas,
+            # elle tue (OOMKilled, sans vidange) : elle reste hors d'atteinte.
+            limits:   { memory: "384Mi", cpu: "500m" }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+---
+# ⚠️ À APPLIQUER AVANT DE CRÉER L'HÔTE MANDATAIRE DANS NPM.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flip7-ingress
+  namespace: flip7
+spec:
+  podSelector:
+    matchLabels: { app: flip7 }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 192.168.1.202/32 }   # NPM
+        - ipBlock: { cidr: 192.168.1.203/32 }   # le nœud lui-même (sondes)
+      ports:
+        - { protocol: TCP, port: 3000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flip7-egress
+  namespace: flip7
+spec:
+  podSelector:
+    matchLabels: { app: flip7 }
+  policyTypes: [Egress]
+  # ⭐ L'application ne joint RIEN : ni base, ni API externe, ni courriel.
+  # Le DNS suffit. C'est la politique la plus restrictive du cluster, et
+  # elle coupe tout rebond vers le réseau local — NAS, box, hyperviseur.
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }

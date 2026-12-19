@@ -112,9 +112,33 @@ npm run dev:server   # serveur multijoueur, port 3000
 npm run dev:multi    # l'app, avec le bouton « Jouer à plusieurs »
 ```
 
-Puis ouvrir `http://localhost:5173/FliipSeven/` une fois par joueur, chacun dans un navigateur à part (ou une fenêtre normale et une fenêtre privée) : un même navigateur retient une seule place. Pour essayer depuis un téléphone sur le même Wi-Fi : `npm run dev:multi -- --host`, puis ouvrir l'adresse « Network » affichée.
+Puis ouvrir `http://localhost:5173/` une fois par joueur, chacun dans un navigateur à part (ou une fenêtre normale et une fenêtre privée) : un même navigateur retient une seule place. Pour essayer depuis un téléphone sur le même Wi-Fi : `npm run dev:multi -- --host`, puis ouvrir l'adresse « Network » affichée.
 
 La version publiée sur GitHub Pages reste en solo : le bouton et les écrans du jeu à plusieurs n'y sont pas inclus.
+
+### Le serveur multijoueur en conteneur
+
+L'image Docker contient le serveur et la page du jeu à plusieurs, servie par le serveur lui-même :
+
+```bash
+docker build -t flip7 .
+docker run --rm -p 3000:3000 flip7
+```
+
+Puis ouvrir `http://localhost:3000/`. Le serveur se règle par variables d'environnement :
+
+| Variable               | Par défaut          | Rôle                                                                                    |
+| ---------------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| `PORT`                 | `3000`              | Port d'écoute                                                                           |
+| `PUBLIC_ORIGIN`        | aucune              | Adresse publique du site (`https://…`) : seules ses pages peuvent se connecter          |
+| `TRUST_PROXY`          | aucune              | Adresse du proxy de confiance, seul autorisé à indiquer l'adresse du joueur             |
+| `LOG_LEVEL`            | `info`              | `debug`, `info`, `warn` ou `error`                                                      |
+| `MAX_ROOMS`            | `50`                | Parties ouvertes en même temps                                                          |
+| `MAX_PLAYERS_PER_ROOM` | `18`                | Joueurs par partie (2 à 18)                                                             |
+| `DRAIN_TIMEOUT_MS`     | `570000`            | À l'arrêt, temps laissé aux parties en cours pour se terminer                           |
+| `STATIC_DIR`           | `/app/dist` (image) | Dossier de la page servie ; sans lui, le serveur ne sert que le jeu (Vite sert la page) |
+
+`MAX_ROOMS` et `MAX_PLAYERS_PER_ROOM` bornent aussi la mémoire : le serveur accepte au plus `MAX_ROOMS × MAX_PLAYERS_PER_ROOM × 2` connexions à la fois (chaque place deux fois : après une coupure réseau, l'ancienne connexion d'un téléphone reste ouverte quelques secondes pendant que la nouvelle arrive) et refuse les suivantes.
 
 ### Build de production
 
@@ -165,6 +189,12 @@ Deux workflows GitHub Actions :
 
 - **CI** (`.github/workflows/ci.yml`), sur chaque push et pull request vers `main` : lint, typecheck, vérification du formatage, **tests** et build.
 - **Déploiement** (`.github/workflows/deploy.yml`), sur push vers `main` (ou déclenchement manuel) : la **suite de tests doit passer avant** la construction et la publication sur GitHub Pages. Un build rouge n'est jamais déployé.
+
+Le serveur multijoueur, lui, suit `main` en GitOps :
+
+- à chaque pull request, la CI construit l'image Docker et la démarre comme en production (utilisateur sans droits, système de fichiers en lecture seule) pour vérifier qu'elle répond et s'arrête proprement.
+- sur `main`, cette même image est publiée sur `ghcr.io/mart1n-s/fliipseven`, étiquetée par commit (`sha-…`), puis la CI réécrit l'image dans `deploy/k8s/flip7.yaml` : le cluster se met à jour depuis ce manifeste. Revenir en arrière, c'est annuler ce commit.
+- Dependabot propose les mises à jour de l'image de base (Node 24).
 
 ## ✅ Fonctionnalités V1
 
