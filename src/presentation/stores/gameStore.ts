@@ -16,6 +16,7 @@ import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import type { CardId } from '@/domain/value-objects/CardId'
 import { LocalStorageGameRepository } from '@/infrastructure/persistence/LocalStorageGameRepository'
 import { CryptoRandomProvider } from '@/infrastructure/random/CryptoRandomProvider'
+import { clearBotSeats, loadBotSeats, saveBotSeats } from '@/presentation/stores/bots'
 import {
   clearHistory,
   loadHistory,
@@ -81,6 +82,8 @@ export const useGameStore = defineStore('game', () => {
    * reloads via localStorage and is intended for dispute resolution.
    */
   const history: Ref<readonly HistoryEntry[]> = ref([])
+  /** Seats played by robots (a game against the phone); empty otherwise. */
+  const botSeats: Ref<readonly number[]> = ref([])
 
   function persist(): void {
     if (game.value !== null) activeDeps.repository.save(game.value)
@@ -127,6 +130,7 @@ export const useGameStore = defineStore('game', () => {
     if (saved === null) return false
     game.value = saved
     history.value = loadHistory()
+    botSeats.value = loadBotSeats()
     // Restore the round-end screen hints so a reload keeps the +pts,
     // the final hands and the reason banner intact.
     const summary = loadRoundSummary()
@@ -136,7 +140,10 @@ export const useGameStore = defineStore('game', () => {
     return true
   }
 
-  function newGame(pseudos: readonly string[]): void {
+  /** A new game; `bots` are the seats the robots play (none by default). */
+  function newGame(pseudos: readonly string[], bots: readonly number[] = []): void {
+    botSeats.value = [...bots]
+    saveBotSeats(bots)
     commit(createSession({ random: activeDeps.random }, pseudos))
   }
 
@@ -160,6 +167,8 @@ export const useGameStore = defineStore('game', () => {
     activeDeps.repository.clear()
     clearHistory()
     clearRoundSummary()
+    clearBotSeats()
+    botSeats.value = []
     game.value = null
     lastDrawnCardId.value = null
     lastEvent.value = null
@@ -189,6 +198,7 @@ export const useGameStore = defineStore('game', () => {
     lastRoundScores,
     lastRoundEnd,
     history,
+    botSeats,
     phase,
     isInRound,
     isBetweenRounds,

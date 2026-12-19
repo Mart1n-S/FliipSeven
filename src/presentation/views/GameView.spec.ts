@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { GameRepository } from '@/application/ports/GameRepository'
-import type { NumberCard, SecondChanceCard } from '@/domain/entities/Card'
+import type { FreezeCard, NumberCard, SecondChanceCard } from '@/domain/entities/Card'
 import type { GameState } from '@/domain/entities/GameState'
 import type { RandomProvider } from '@/domain/ports/RandomProvider'
 import { createCardId } from '@/domain/value-objects/CardId'
@@ -187,6 +187,110 @@ describe('GameView: a card set aside during a Trois à la suite', () => {
     const splash = wrapper.get('[data-testid="event-splash"]')
     expect(splash.attributes('data-kind')).toBe('second-chance-gained')
     expect(splash.text()).toContain("Bob n'est plus dans la manche : sa Seconde Chance va à Alice.")
+    wrapper.unmount()
+  })
+})
+
+describe('GameView: a game against robots', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    setActivePinia(createPinia())
+    setGameStoreDeps({ random: new ZeroRandom(), repository: new InMemoryRepository() })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const freeze: FreezeCard = {
+    id: createCardId('action-freeze-test'),
+    kind: 'action',
+    action: 'freeze',
+  }
+
+  /** Alice plays against Bip and Pixel; the deal is over and it is `active`'s turn. */
+  function againstRobots(store: ReturnType<typeof useGameStore>, active: number): void {
+    store.newGame(['Alice', 'Bip', 'Pixel'], [1, 2])
+    const game = store.game!
+    store.game = {
+      ...game,
+      dealQueue: null,
+      round: {
+        activePlayerIndex: active,
+        playerStates: game.round!.playerStates.map((state, i) => ({
+          ...state,
+          numberCards: [n((i + 3) as NumberValue)],
+          modifiers: [],
+          secondChance: null,
+          status: 'active' as const,
+        })),
+      },
+      deck: [freeze, n(10), n(11), n(12), ...game.deck],
+    }
+  }
+
+  it('gives the buttons to the human only, and lets the robot play its turn', async () => {
+    const store = useGameStore()
+    againstRobots(store, 0)
+    const wrapper = mountGame()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="your-turn"]').text()).toBe('A toi !')
+    expect(wrapper.find('[data-testid="draw-button"]').exists()).toBe(true)
+    // The robots are marked at the table, and the human's own row too.
+    expect(wrapper.findAll('[data-testid="bot-mark"]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('Alice (toi)')
+    expect(wrapper.text()).not.toContain('Bip (toi)')
+
+    store.stay()
+    await nextTick()
+    expect(store.game?.round?.activePlayerIndex).toBe(1)
+    expect(wrapper.text()).toContain('Au tour de Bip')
+    expect(wrapper.find('[data-testid="draw-button"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="stay-button"]').exists()).toBe(false)
+
+    // Bip draws by itself once it has thought: the Gel on top of the deck.
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(store.history.some((entry) => entry.kind === 'draw')).toBe(false)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(store.history).toContainEqual(
+      expect.objectContaining({ kind: 'draw', playerPseudo: 'Bip', card: freeze }),
+    )
+    wrapper.unmount()
+  })
+
+  it('shows the human their own choice, with the robots marked', async () => {
+    const store = useGameStore()
+    againstRobots(store, 0)
+    const wrapper = mountGame()
+
+    store.draw() // Alice draws the Gel
+    await nextTick()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.text()).toContain('Alice (toi)')
+    expect(dialog.findAll('[data-testid="bot-mark"]')).toHaveLength(2)
+
+    // Nobody plays in Alice's place: the choice waits for her.
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(store.pendingAction).toEqual({ card: freeze, originIndex: 0 })
+    wrapper.unmount()
+  })
+
+  it('lets the robot who drew a Gel choose its target, without showing the choice', async () => {
+    const store = useGameStore()
+    againstRobots(store, 1)
+    const wrapper = mountGame()
+
+    store.draw() // Bip draws the Gel: three players can take it
+    await nextTick()
+    expect(store.pendingAction).toEqual({ card: freeze, originIndex: 1 })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(store.pendingAction).toBeNull()
+    const frozen = store.game?.round?.playerStates.filter((state) => state.status === 'frozen')
+    expect(frozen).toHaveLength(1)
     wrapper.unmount()
   })
 })

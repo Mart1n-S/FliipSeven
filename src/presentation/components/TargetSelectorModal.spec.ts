@@ -69,6 +69,25 @@ describe('TargetSelectorModal', () => {
     expect(rows[1]!.text()).not.toContain('a pioché la carte')
   })
 
+  it('marks the robots and the human, against robots', () => {
+    const wrapper = mount(TargetSelectorModal, {
+      props: {
+        card: { id: createCardId('action-flip-three-0'), kind: 'action', action: 'flip-three' },
+        originPseudo: 'Alice',
+        choices: [
+          { ...choices[0]!, isYou: true },
+          { ...choices[1]!, pseudo: 'Bip', isBot: true },
+        ],
+      },
+    })
+
+    const rows = wrapper.findAll('li button')
+    expect(rows[0]!.text()).toContain('Alice (toi)')
+    expect(rows[0]!.find('[data-testid="bot-mark"]').exists()).toBe(false)
+    expect(rows[1]!.find('[data-testid="bot-mark"]').exists()).toBe(true)
+    expect(rows[1]!.attributes('aria-label')).toMatch(/^Bip \(robot\) :/)
+  })
+
   it('emits the chosen seat', async () => {
     const wrapper = mount(TargetSelectorModal, {
       props: {

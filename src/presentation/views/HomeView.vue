@@ -6,6 +6,7 @@ import ConfirmDialog from '@/presentation/components/ConfirmDialog.vue'
 import HomeBackdrop from '@/presentation/components/HomeBackdrop.vue'
 import HomeFan from '@/presentation/components/HomeFan.vue'
 import HowToPlay from '@/presentation/components/HowToPlay.vue'
+import ModeIcon from '@/presentation/components/ModeIcon.vue'
 import ThemeToggle from '@/presentation/components/ThemeToggle.vue'
 import { useGame } from '@/presentation/composables/useGame'
 import { multiplayerEnabled, quitSavedRoom, savedRoom } from '@/presentation/multiplayer'
@@ -59,28 +60,54 @@ const PRIMARY =
 const SECONDARY =
   'bg-surface-raised text-text-primary ring-1 ring-surface-border hover:ring-text-tertiary'
 
-const showOverwriteConfirm = ref(false)
+/** The setup screen a new game on this phone waits on, while the overwrite is confirmed. */
+type LocalSetup = 'setup' | 'bots'
+const pendingSetup = ref<LocalSetup | null>(null)
+
+/** The ways to play, each with a word on what it means. */
+const modes = computed(() => [
+  {
+    mode: 'one-phone' as const,
+    title: 'Sur un seul téléphone',
+    detail: 'On se le passe à chaque tour, de 2 à 18 joueurs.',
+    testid: 'mode-one-phone',
+    go: () => startNew('setup'),
+  },
+  {
+    mode: 'robots' as const,
+    title: 'Contre des robots',
+    detail: 'En solo, face à 1 à 17 robots qui jouent seuls.',
+    testid: 'mode-robots',
+    go: () => startNew('bots'),
+  },
+  // A kept seat already has its own button: this one would only lead back to it.
+  ...(multiplayerEnabled && !seat.value
+    ? [
+        {
+          mode: 'online' as const,
+          title: 'Jouer à plusieurs',
+          detail: 'En ligne : chacun sur son téléphone, avec un code.',
+          testid: 'play-together',
+          go: playTogether,
+        },
+      ]
+    : []),
+])
 
 function resume() {
   router.push({ name: 'game' })
 }
 
-function startNew() {
-  if (canResume.value) {
-    showOverwriteConfirm.value = true
-  } else {
-    goToSetup()
-  }
+function startNew(setup: LocalSetup) {
+  if (canResume.value) pendingSetup.value = setup
+  else router.push({ name: setup })
 }
 
 function confirmOverwrite() {
+  const setup = pendingSetup.value
   reset()
-  showOverwriteConfirm.value = false
-  goToSetup()
-}
-
-function goToSetup() {
-  router.push({ name: 'setup' })
+  pendingSetup.value = null
+  if (setup !== null) router.push({ name: setup })
 }
 
 function playTogether() {
@@ -128,13 +155,7 @@ async function quitRoom() {
           Flip 7
         </h1>
         <p class="mt-6 text-[15px] text-text-secondary lg:mt-8 lg:text-lg">
-          <template v-if="multiplayerEnabled">
-            Le jeu de stop ou encore, de 2 à 18 joueurs, sur un seul téléphone ou chacun sur le
-            sien.
-          </template>
-          <template v-else>
-            Le jeu de stop ou encore, de 2 à 18 joueurs autour d'un seul téléphone.
-          </template>
+          Le jeu de stop ou encore, de 2 à 18 joueurs, ou en solo contre des robots.
         </p>
 
         <div class="mt-8 flex w-full flex-col gap-3 lg:max-w-sm">
@@ -182,29 +203,52 @@ async function quitRoom() {
             Reprendre la partie
           </button>
 
-          <button
-            type="button"
-            class="h-14 lg:h-16"
-            :class="[BUTTON, canResume || seat ? SECONDARY : PRIMARY]"
-            @click="startNew"
+          <p
+            v-if="canResume || seat"
+            class="mt-2 text-sm font-semibold text-text-secondary lg:text-left"
           >
-            Nouvelle partie
-          </button>
+            Ou une nouvelle partie :
+          </p>
 
           <button
-            v-if="multiplayerEnabled && !seat"
+            v-for="choice in modes"
+            :key="choice.mode"
             type="button"
-            class="h-14 lg:h-16"
-            :class="[BUTTON, SECONDARY]"
-            data-testid="play-together"
-            @click="playTogether"
+            class="group flex w-full items-center gap-4 rounded-2xl bg-surface-raised py-3 pr-3 pl-3 text-left ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] lg:py-3.5"
+            :data-testid="choice.testid"
+            @click="choice.go"
           >
-            Jouer à plusieurs
+            <span
+              class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-status-active/15 text-status-active-text lg:size-14"
+            >
+              <ModeIcon :mode="choice.mode" class="size-7 lg:size-8" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-[17px] leading-tight font-bold text-text-primary lg:text-lg">
+                {{ choice.title }}
+              </span>
+              <span class="mt-0.5 block text-[13px] leading-snug text-text-secondary lg:text-sm">
+                {{ choice.detail }}
+              </span>
+            </span>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+              class="size-5 shrink-0 text-text-tertiary transition group-hover:translate-x-0.5 group-hover:text-text-secondary"
+              aria-hidden="true"
+            >
+              <path
+                fill-rule="evenodd"
+                d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"
+                clip-rule="evenodd"
+              />
+            </svg>
           </button>
         </div>
 
         <p v-if="canResume" class="mt-3 text-[13px] text-text-tertiary">
-          Démarrer une nouvelle partie effacera la partie en cours.
+          Une nouvelle partie sur ce téléphone, avec ou sans robots, effacera celle en cours.
         </p>
 
         <a
@@ -233,14 +277,14 @@ async function quitRoom() {
 
     <Transition name="dialog">
       <ConfirmDialog
-        v-if="showOverwriteConfirm"
+        v-if="pendingSetup !== null"
         title="Écraser la partie en cours ?"
         message="Tu vas perdre ta partie sauvegardée. Continuer ?"
         confirm-label="Nouvelle partie"
         cancel-label="Annuler"
         destructive
         @confirm="confirmOverwrite"
-        @cancel="showOverwriteConfirm = false"
+        @cancel="pendingSetup = null"
       />
     </Transition>
 

@@ -12,6 +12,7 @@ import ScoreBoard from '@/presentation/components/ScoreBoard.vue'
 import TargetSelectorModal from '@/presentation/components/TargetSelectorModal.vue'
 import { useActionResolution } from '@/presentation/composables/useActionResolution'
 import { useAutoDeal } from '@/presentation/composables/useAutoDeal'
+import { useBots } from '@/presentation/composables/useBots'
 import { useEventSplash } from '@/presentation/composables/useEventSplash'
 import { isTieBreakRound } from '@/domain/rules/game'
 import { useGame } from '@/presentation/composables/useGame'
@@ -45,7 +46,7 @@ const {
   dismissEvent,
 } = useGame()
 
-const { history } = storeToRefs(useGameStore())
+const { history, botSeats } = storeToRefs(useGameStore())
 
 // Full-screen animation for the big moments (Stop, Seconde Chance, ...).
 const { splash, isPlaying: isSplashPlaying, dismiss: dismissSplash } = useEventSplash()
@@ -73,6 +74,9 @@ const heldTable = computed(() => {
 // while an animation plays so no card is dealt unseen.
 useAutoDeal(undefined, isSplashPlaying)
 
+// Against the phone: the robots play their own moves, after the animations too.
+useBots(isSplashPlaying)
+
 // Player whose turn the action bar acts on:
 //  - deal phase    : the current dealee (info only - bar is hidden)
 //  - Flip Three    : the forced target (they receive cards)
@@ -88,6 +92,29 @@ const currentTurnSeat = computed(() => {
   const index = game.value.players.findIndex((p) => p.id === player.id)
   return index >= 0 ? index : null
 })
+
+/** A game against robots: the buttons are only for the one human at the table. */
+const againstBots = computed(() => botSeats.value.length > 0)
+const botTurn = computed(
+  () => currentTurnSeat.value !== null && botSeats.value.includes(currentTurnSeat.value),
+)
+/** Against robots, the human's choice marks who is who, as the table does. */
+const tableChoices = computed(() =>
+  againstBots.value
+    ? choices.value.map((choice) => ({
+        ...choice,
+        isYou: !botSeats.value.includes(choice.index),
+        isBot: botSeats.value.includes(choice.index),
+      }))
+    : choices.value,
+)
+/** The robot who drew a special card chooses its target by itself. */
+const humanChooses = computed(
+  () =>
+    requiresUserChoice.value &&
+    pendingAction.value !== null &&
+    !botSeats.value.includes(pendingAction.value.originIndex),
+)
 
 const actionsDisabled = computed(() => pendingAction.value !== null)
 // The Trois à la suite target must receive all 3 cards: no "Stop" then.
@@ -136,7 +163,10 @@ const quitPrompt = computed(() =>
 function replay() {
   const current = game.value
   if (current === null) return
-  newGame(current.players.map((p) => p.pseudo))
+  newGame(
+    current.players.map((p) => p.pseudo),
+    botSeats.value,
+  )
 }
 
 function quit() {
@@ -200,6 +230,8 @@ function quit() {
             : (game.forcedDraws?.targetIndex ?? game.round.activePlayerIndex) === index
         "
         :is-dealer="game.dealerIndex === index"
+        :is-you="againstBots && !botSeats.includes(index)"
+        :is-bot="botSeats.includes(index)"
         :highlighted-card-id="lastDrawnCardId"
         :forced-remaining="
           game.forcedDraws?.targetIndex === index ? game.forcedDraws.remaining : null
@@ -221,6 +253,8 @@ function quit() {
         :state="seat.state"
         :is-active="false"
         :is-dealer="seat.isDealer"
+        :is-you="againstBots && !botSeats.includes(index)"
+        :is-bot="botSeats.includes(index)"
       />
     </section>
 
@@ -242,16 +276,17 @@ function quit() {
       :current-seat="currentTurnSeat"
       :disabled="actionsDisabled"
       :can-stay="canStay"
+      :your-turn="againstBots ? !botTurn : null"
       @draw="draw"
       @stay="stay"
     />
 
     <Transition name="sheet">
       <TargetSelectorModal
-        v-if="requiresUserChoice && pendingAction"
+        v-if="humanChooses && pendingAction"
         :card="pendingAction.card"
         :origin-pseudo="pendingOriginPseudo"
-        :choices="choices"
+        :choices="tableChoices"
         @select="resolve"
       />
     </Transition>
