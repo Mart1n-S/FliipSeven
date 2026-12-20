@@ -200,6 +200,12 @@ body {
     outline: 2px solid var(--color-accent-info-text);
     outline-offset: 2px;
   }
+
+  /* Tailwind v4 leaves buttons with the arrow: the hand says it can be clicked. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
 }
 
 /* Highlight the card the user has just drawn. Plays once at mount. */

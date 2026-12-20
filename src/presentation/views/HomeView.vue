@@ -68,13 +68,15 @@ const pendingSetup = ref<LocalSetup | null>(null)
 const modes = computed(() => [
   {
     mode: 'one-phone' as const,
+    tone: 'green' as const,
     title: 'Sur un seul téléphone',
-    detail: 'On se le passe à chaque tour, de 2 à 18 joueurs.',
+    detail: 'Un téléphone pour toute la table, de 2 à 18 joueurs.',
     testid: 'mode-one-phone',
     go: () => startNew('setup'),
   },
   {
     mode: 'robots' as const,
+    tone: 'purple' as const,
     title: 'Contre des robots',
     detail: 'En solo, face à 1 à 17 robots qui jouent seuls.',
     testid: 'mode-robots',
@@ -85,6 +87,7 @@ const modes = computed(() => [
     ? [
         {
           mode: 'online' as const,
+          tone: 'blue' as const,
           title: 'Jouer à plusieurs',
           detail: 'En ligne : chacun sur son téléphone, avec un code.',
           testid: 'play-together',
@@ -93,6 +96,29 @@ const modes = computed(() => [
       ]
     : []),
 ])
+
+/**
+ * Each way to play in its own color, taken from the cards: a solid icon
+ * tile and an outline that fills in on hover, so the cards read as buttons.
+ */
+type Tone = 'green' | 'purple' | 'blue'
+const TONES: Record<Tone, { card: string; tile: string; chevron: string }> = {
+  green: {
+    card: 'ring-status-active/40 hover:bg-status-active/8 hover:ring-status-active hover:shadow-status-active/20',
+    tile: 'bg-status-active shadow-status-active/30',
+    chevron: 'bg-status-active/15 text-status-active-text group-hover:bg-status-active',
+  },
+  purple: {
+    card: 'ring-accent-three/45 hover:bg-accent-three/10 hover:ring-accent-three hover:shadow-accent-three/25',
+    tile: 'bg-accent-three shadow-accent-three/30',
+    chevron: 'bg-accent-three/15 text-accent-three-text group-hover:bg-accent-three',
+  },
+  blue: {
+    card: 'ring-accent-info/45 hover:bg-accent-info/10 hover:ring-accent-info hover:shadow-accent-info/25',
+    tile: 'bg-accent-info shadow-accent-info/30',
+    chevron: 'bg-accent-info/15 text-accent-info-text group-hover:bg-accent-info',
+  },
+}
 
 function resume() {
   router.push({ name: 'game' })
@@ -214,12 +240,14 @@ async function quitRoom() {
             v-for="choice in modes"
             :key="choice.mode"
             type="button"
-            class="group flex w-full items-center gap-4 rounded-2xl bg-surface-raised py-3 pr-3 pl-3 text-left ring-1 ring-surface-border transition hover:ring-text-tertiary active:scale-[0.98] lg:py-3.5"
+            class="group flex w-full items-center gap-3 rounded-2xl bg-surface-raised p-3 text-left shadow-sm ring-1 transition hover:-translate-y-0.5 hover:shadow-lg hover:ring-2 active:translate-y-0 active:scale-[0.98] min-[400px]:gap-4 lg:py-3.5"
+            :class="TONES[choice.tone].card"
             :data-testid="choice.testid"
             @click="choice.go"
           >
             <span
-              class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-status-active/15 text-status-active-text lg:size-14"
+              class="flex size-12 shrink-0 items-center justify-center rounded-xl text-text-inverse shadow-md lg:size-14"
+              :class="TONES[choice.tone].tile"
             >
               <ModeIcon :mode="choice.mode" class="size-7 lg:size-8" />
             </span>
@@ -231,19 +259,24 @@ async function quitRoom() {
                 {{ choice.detail }}
               </span>
             </span>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 20 20"
-              fill="currentColor"
-              class="size-5 shrink-0 text-text-tertiary transition group-hover:translate-x-0.5 group-hover:text-text-secondary"
-              aria-hidden="true"
+            <span
+              class="flex size-8 shrink-0 items-center justify-center rounded-full transition group-hover:text-text-inverse min-[400px]:size-9"
+              :class="TONES[choice.tone].chevron"
             >
-              <path
-                fill-rule="evenodd"
-                d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"
-                clip-rule="evenodd"
-              />
-            </svg>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                class="size-5 transition group-hover:translate-x-0.5"
+                aria-hidden="true"
+              >
+                <path
+                  fill-rule="evenodd"
+                  d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"
+                  clip-rule="evenodd"
+                />
+              </svg>
+            </span>
           </button>
         </div>
 
