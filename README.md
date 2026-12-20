@@ -2,7 +2,7 @@
 
 Une adaptation web responsive du jeu de cartes **Flip 7** (créé par Eric Olsen, The Op Games).
 
-> **Sur un seul téléphone qu'on se passe, chacun sur le sien, ou en solo contre des robots.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
+> **Toute la table sur un même téléphone, chacun sur le sien, ou en solo contre des robots.** Parfait pour les soirées jeux entre amis et en famille, de 2 à 18 joueurs !
 
 ## 📱 Accès en ligne
 

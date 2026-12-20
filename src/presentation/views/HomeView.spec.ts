@@ -142,7 +142,7 @@ describe('HomeView: the ways to play', () => {
 
     const one = wrapper.get('[data-testid="mode-one-phone"]')
     expect(one.text()).toContain('Sur un seul téléphone')
-    expect(one.text()).toContain('On se le passe à chaque tour')
+    expect(one.text()).toContain('Un téléphone pour toute la table')
     const robots = wrapper.get('[data-testid="mode-robots"]')
     expect(robots.text()).toContain('Contre des robots')
     expect(robots.text()).toContain('En solo')
