@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: flip7
-          image: ghcr.io/mart1n-s/fliipseven:sha-958f113
+          image: ghcr.io/mart1n-s/fliipseven:sha-6bc5c70
           # ⚠️ NE JAMAIS mettre « latest » : une étiquette mutable ne change
           # pas le manifeste, donc ArgoCD ne redéploie rien. C'est la CI qui
           # réécrit cette ligne à chaque fusion sur main.
